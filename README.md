@@ -177,12 +177,16 @@ or an admin in the tenant and no insert, update or delete policy. `anon` and
 `authenticated` have SELECT only (no INSERT/UPDATE/DELETE/TRUNCATE);
 `service_role` keeps update/delete so the append-only `before update or delete`
 trigger is what refuses a privileged writer with SQLSTATE `42501`, and its
-TRUNCATE is revoked because row triggers cannot guard truncation. The page at
-`/audit` is linked for an owner and an admin only, filters by actor, UTC date
-range and record, orders by `created_at desc, id desc` and shows the diff
-collapsed. A caller and a viewer get no link and no rows; the server policy is
-the authority. When the table does not exist, the page shows the migration step
-instead of crashing.
+TRUNCATE is revoked because row triggers cannot guard truncation. The actor is a
+historical snapshot: `actor_user_id` has no foreign key and `actor_name` is
+read from `public.users.name` at write time, so deleting or renaming a profile
+neither blocks nor rewrites the log. The tenant reference stays `on delete
+restrict`, so removing a tenant with history needs an explicit archival step.
+The page at `/audit` is linked for an owner and an admin only, filters by actor,
+UTC date range and record, orders by `created_at desc, id desc` and shows the
+diff collapsed. A caller and a viewer get no link and no rows; the server policy
+is the authority. When the table does not exist, the page shows the migration
+step instead of crashing.
 
 Prove the contract without persisting it:
 

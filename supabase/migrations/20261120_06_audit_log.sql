@@ -27,7 +27,8 @@
 create table if not exists public.audit_events (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references public.tenants(id) on delete restrict,
-  actor_user_id uuid references public.users(id) on delete set null,
+  actor_user_id uuid,
+  actor_name text,
   actor_role text,
   action text not null,
   target_type text not null,
@@ -37,10 +38,20 @@ create table if not exists public.audit_events (
   created_at timestamptz not null default now()
 );
 
+-- The historical-snapshot columns are also added in place for a database that
+-- already has an early draft of this table. actor_user_id deliberately has no
+-- foreign key: ON DELETE SET NULL would be an internal UPDATE on this
+-- append-only table, and the guard below would refuse it, blocking a profile
+-- deletion. The event keeps the id and the captured name instead.
+alter table public.audit_events add column if not exists actor_name text;
+alter table public.audit_events drop constraint if exists audit_events_actor_user_id_fkey;
+
 comment on table public.audit_events is
   'Append-only history of privileged changes. Triggers write it; no client may insert, update, delete or truncate. RLS: owner and admin read the tenant.';
 comment on column public.audit_events.actor_user_id is
-  'Profile that made the change, from public.current_profile_id(). Null for a direct server or service-role write.';
+  'Historical profile id, from public.current_profile_id(). No foreign key: the event must outlive a deleted profile. Null for a direct server or service-role write.';
+comment on column public.audit_events.actor_name is
+  'The actor profile name captured at write time from public.users.name. Survives a deleted or renamed profile.';
 comment on column public.audit_events.actor_role is
   'Membership role at the time of the change, from public.current_member_role(). Null for a direct write.';
 comment on column public.audit_events.action is
@@ -59,6 +70,8 @@ create index if not exists audit_events_tenant_created_idx
   on public.audit_events (tenant_id, created_at desc);
 create index if not exists audit_events_tenant_actor_created_idx
   on public.audit_events (tenant_id, actor_user_id, created_at desc);
+create index if not exists audit_events_tenant_actor_name_created_idx
+  on public.audit_events (tenant_id, actor_name, created_at desc);
 create index if not exists audit_events_tenant_target_created_idx
   on public.audit_events (tenant_id, target_type, target_id, created_at desc);
 
@@ -132,7 +145,9 @@ revoke all on function public.audit_redact(jsonb) from public;
 -- the tenant, the actor or the role: the tenant comes from current_tenant_id()
 -- (falling back to the row's tenant only for a direct server write with no
 -- claim), the actor from current_profile_id(), the role from
--- current_member_role(). TG_TABLE_NAME and TG_OP decide the stable action name.
+-- current_member_role(). The actor name is a snapshot from public.users.name,
+-- so a later rename or deletion cannot rewrite the history. TG_TABLE_NAME and
+-- TG_OP decide the stable action name.
 --
 -- AFTER triggers run in the same transaction as the business change, so a
 -- rolled-back change leaves no event, and a committed change always carries
@@ -151,6 +166,8 @@ declare
   v_target_type text;
   v_target_id text;
   v_tenant uuid;
+  v_actor uuid;
+  v_actor_name text;
 begin
   if tg_op = 'INSERT' then
     v_row := to_jsonb(new);
@@ -209,11 +226,20 @@ begin
     v_tenant := (v_row ->> 'tenant_id')::uuid;
   end if;
 
+  -- The actor id and name are a snapshot. The name is read here, at write
+  -- time, because the profile may later be renamed or deleted while the event
+  -- must keep the attribution.
+  v_actor := public.current_profile_id();
+  if v_actor is not null then
+    select u.name into v_actor_name from public.users u where u.id = v_actor;
+  end if;
+
   insert into public.audit_events (
-    tenant_id, actor_user_id, actor_role, action, target_type, target_id, before, after
+    tenant_id, actor_user_id, actor_name, actor_role, action, target_type, target_id, before, after
   ) values (
     v_tenant,
-    public.current_profile_id(),
+    v_actor,
+    v_actor_name,
     public.current_member_role(),
     v_action,
     v_target_type,
@@ -227,7 +253,7 @@ end;
 $$;
 
 comment on function public.record_audit_event() is
-  'Writes one append-only audit event per audited change. Tenant, actor and role come from the claim helpers, never from the row or the client.';
+  'Writes one append-only audit event per audited change. Tenant, actor, actor name and role come from the claim helpers at write time, never from the row or the client; the name survives a deleted profile.';
 
 revoke all on function public.record_audit_event() from public;
 grant execute on function public.record_audit_event() to authenticated, service_role;

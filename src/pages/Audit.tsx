@@ -123,6 +123,25 @@ export function Audit() {
     [actors],
   );
 
+  // The filter offers the live directory plus every actor captured in the
+  // loaded events. A deleted profile therefore stays filterable by the name it
+  // had when it made the change, while the value sent to the API is still the
+  // historical profile id.
+  const actorOptions = useMemo(() => {
+    const people = new Map<string, AuditActor>();
+    for (const actor of actors ?? []) people.set(actor.id, actor);
+    for (const event of events ?? []) {
+      if (!event.actorUserId) continue;
+      const known = people.get(event.actorUserId);
+      if (!known || !known.name) {
+        people.set(event.actorUserId, { id: event.actorUserId, name: event.actorName ?? known?.name ?? '' });
+      }
+    }
+    return [...people.values()].sort(
+      (a, b) => (a.name || a.id).localeCompare(b.name || b.id) || a.id.localeCompare(b.id),
+    );
+  }, [actors, events]);
+
   const onApply = (event: FormEvent) => {
     event.preventDefault();
     const next: AuditFilters = { ...filters, ...draft, page: 1 };
@@ -211,9 +230,10 @@ export function Audit() {
   }
 
   const totalPages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
-  const orphanActor = draft.actor && !(actors ?? []).some((actor) => actor.id === draft.actor)
+  const orphanActor = draft.actor && !actorOptions.some((actor) => actor.id === draft.actor)
     ? draft.actor
     : '';
+  const useActorInput = Boolean(actorError) && actorOptions.length === 0;
   const filterMessage = formError ?? filterError;
 
   return (
@@ -265,7 +285,7 @@ export function Audit() {
           <div className="audit-filter-grid">
             <label className="composer-field">
               <span>Actor</span>
-              {actorError ? (
+              {useActorInput ? (
                 <input
                   className="form-control"
                   value={draft.actor}
@@ -284,7 +304,7 @@ export function Audit() {
                   {orphanActor ? (
                     <option value={orphanActor}>{`Profile ${orphanActor.slice(0, 8)}`}</option>
                   ) : null}
-                  {(actors ?? []).map((actor) => (
+                  {actorOptions.map((actor) => (
                     <option key={actor.id} value={actor.id}>{actorOptionLabel(actor)}</option>
                   ))}
                 </select>
@@ -410,7 +430,7 @@ export function Audit() {
                       <td className="cell-mono">{formatAuditTime(event.createdAt)}</td>
                       <td>
                         <span className="cell-strong">
-                          {auditActorLabel(actor ? actorNames.get(actor) : undefined, actor)}
+                          {auditActorLabel(event.actorName, actor ? actorNames.get(actor) : undefined, actor)}
                         </span>
                       </td>
                       <td>

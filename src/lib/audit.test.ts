@@ -38,6 +38,7 @@ const event = (overrides: Partial<AuditEvent> = {}): AuditEvent => ({
   id: 'e1',
   tenantId: TENANT,
   actorUserId: PROFILE,
+  actorName: 'Owner Audit',
   actorRole: 'owner',
   action: 'candidate_file.updated',
   targetType: 'candidate_file',
@@ -227,6 +228,7 @@ describe('normalizeAuditEvent', () => {
         id: 'e1',
         tenant_id: TENANT,
         actor_user_id: PROFILE,
+        actor_name: 'Owner Audit',
         actor_role: 'admin',
         action: 'document.uploaded',
         target_type: 'document',
@@ -239,6 +241,7 @@ describe('normalizeAuditEvent', () => {
       id: 'e1',
       tenantId: TENANT,
       actorUserId: PROFILE,
+      actorName: 'Owner Audit',
       actorRole: 'admin',
       action: 'document.uploaded',
       targetType: 'document',
@@ -258,6 +261,7 @@ describe('normalizeAuditEvent', () => {
     });
     expect(normalized.id).toBe('');
     expect(normalized.actorUserId).toBeNull();
+    expect(normalized.actorName).toBeNull();
     expect(normalized.actorRole).toBeNull();
     expect(normalized.action).toBe('unknown');
     expect(normalized.before).toBeNull();
@@ -292,10 +296,11 @@ describe('labels', () => {
     expect(targetTypeLabel('')).toBe('Record');
   });
 
-  it('falls back from a missing actor name to a short profile and then System', () => {
-    expect(auditActorLabel('Hasibul Munim', PROFILE)).toBe('Hasibul Munim');
-    expect(auditActorLabel('  ', PROFILE)).toBe('Profile 11111111');
-    expect(auditActorLabel(undefined, null)).toBe('System');
+  it('prefers the captured actor name, then the directory, then a short profile or System', () => {
+    expect(auditActorLabel('Hasibul Munim (then)', 'Hasibul Munim', PROFILE)).toBe('Hasibul Munim (then)');
+    expect(auditActorLabel('', 'Hasibul Munim', PROFILE)).toBe('Hasibul Munim');
+    expect(auditActorLabel('  ', '  ', PROFILE)).toBe('Profile 11111111');
+    expect(auditActorLabel(undefined, undefined, null)).toBe('System');
   });
 
   it('reads the membership role and its tone, with System for a direct write', () => {

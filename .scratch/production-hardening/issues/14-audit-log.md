@@ -42,6 +42,14 @@ or delete an event.
   b2b trigger needs to notice a PIN change, but the before/after snapshot must
   not store a credential. `public.audit_redact()` removes `pin`, `auth_user_id`
   and `assigned_caller_pin` from every snapshot.
+- **The actor is a historical snapshot, not a foreign key.** `actor_user_id`
+  has no FK to `public.users` and `actor_name` is captured from
+  `public.users.name` at write time. An `ON DELETE SET NULL` would be an
+  internal UPDATE on the append-only table, so the guard would block deleting
+  any profile that appears in the log. Keeping the id and the captured name
+  lets the profile be deleted while the attribution survives; the actor filter
+  works by id and by name. The tenant FK stays `on delete restrict`, so tenant
+  offboarding needs an explicit archival step.
 - **The table and its select policy live in migration 06.** Migration 03's
   conditional block is a no-op in name order; the policy name matches that
   block so a database that already has the table does not end up with two

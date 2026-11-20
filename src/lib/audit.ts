@@ -57,7 +57,11 @@ export const AUDIT_SECRET_FIELDS = ['pin', 'auth_user_id', 'assigned_caller_pin'
 export interface AuditEvent {
   id: string;
   tenantId: string;
+  // The profile id and name are a snapshot taken at write time. The id has no
+  // foreign key and the name is not re-read, so an event survives a deleted or
+  // renamed profile.
   actorUserId: string | null;
+  actorName: string | null;
   actorRole: string | null;
   action: string;
   targetType: string;
@@ -238,6 +242,7 @@ export function normalizeAuditEvent(row: Record<string, unknown>): AuditEvent {
     id: text(row.id),
     tenantId: text(row.tenant_id),
     actorUserId: text(row.actor_user_id) || null,
+    actorName: text(row.actor_name) || null,
     actorRole: text(row.actor_role) || null,
     action: text(row.action) || 'unknown',
     targetType: text(row.target_type),
@@ -263,9 +268,18 @@ export function targetTypeLabel(type: string): string {
   return isAuditTargetType(type) ? AUDIT_TARGET_LABELS[type] : type || 'Record';
 }
 
-export function auditActorLabel(name: string | null | undefined, profileId: string | null): string {
-  const cleaned = text(name);
-  if (cleaned) return cleaned;
+// The event's captured name wins: it is what the person was called when the
+// change happened. A live directory name is the fallback for an old row written
+// before the name existed; the short profile id is the neutral last resort.
+export function auditActorLabel(
+  snapshotName: string | null | undefined,
+  directoryName: string | null | undefined,
+  profileId: string | null,
+): string {
+  const snapshot = text(snapshotName);
+  if (snapshot) return snapshot;
+  const current = text(directoryName);
+  if (current) return current;
   return profileId ? `Profile ${profileId.slice(0, 8)}` : 'System';
 }
 

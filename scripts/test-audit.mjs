@@ -22,6 +22,9 @@
 //     append-only trigger, and TRUNCATE is refused;
 //   - owner B reads zero of tenant A's events, caller A and viewer A read zero,
 //     anonymous reads zero;
+//   - an owner can delete a profile that appears in an event; the event survives
+//     with the same historical actor id and the name captured at write time,
+//     and the actor filter still finds it by either the id or the name;
 //   - a business change rolled back inside the transaction leaves no event.
 //
 // Finally it queries the project again and proves the fixture rows are gone and
@@ -73,17 +76,20 @@ const authAdminA = 'eeeeeeee-0000-0000-0000-0000000000c2';
 const authCallerA = 'eeeeeeee-0000-0000-0000-0000000000c3';
 const authViewerA = 'eeeeeeee-0000-0000-0000-0000000000c4';
 const authOwnerB = 'eeeeeeee-0000-0000-0000-0000000000c5';
+const authCallerDelete = 'eeeeeeee-0000-0000-0000-0000000000c6';
 
 const profileOwnerA = '14141414-0000-0000-0000-000000000001';
 const profileAdminA = '14141414-0000-0000-0000-000000000002';
 const profileCallerA = '14141414-0000-0000-0000-000000000003';
 const profileViewerA = '14141414-0000-0000-0000-000000000004';
+const profileCallerDelete = '14141414-0000-0000-0000-000000000005';
 const profileOwnerB = '15151515-0000-0000-0000-000000000001';
 
 const membershipOwnerA = '14141414-0000-0000-0000-0000000000b1';
 const membershipAdminA = '14141414-0000-0000-0000-0000000000b2';
 const membershipCallerA = '14141414-0000-0000-0000-0000000000b3';
 const membershipViewerA = '14141414-0000-0000-0000-0000000000b4';
+const membershipCallerDelete = '14141414-0000-0000-0000-0000000000b5';
 const membershipOwnerB = '15151515-0000-0000-0000-0000000000b1';
 
 const serviceA = '14141414-0000-0000-0000-0000000000d1';
@@ -107,6 +113,7 @@ insert into public.users (id, name, role, hub, is_active, tenant_id, auth_user_i
   (${lit(profileAdminA)}, 'Admin Audit', 'admin', 'ALL', true, ${lit(A)}, ${lit(authAdminA)}, 'admin-a@audit.test'),
   (${lit(profileCallerA)}, 'Caller Audit', 'telecaller', 'CALLER_1', true, ${lit(A)}, ${lit(authCallerA)}, 'caller-a@audit.test'),
   (${lit(profileViewerA)}, 'Viewer Audit', 'counselor', 'ALL', true, ${lit(A)}, ${lit(authViewerA)}, 'viewer-a@audit.test'),
+  (${lit(profileCallerDelete)}, 'Caller Delete', 'telecaller', 'CALLER_1', true, ${lit(A)}, ${lit(authCallerDelete)}, 'caller-delete@audit.test'),
   (${lit(profileOwnerB)}, 'Owner Audit B', 'admin', 'ALL', true, ${lit(B)}, ${lit(authOwnerB)}, 'owner-b@audit.test');
 
 insert into public.memberships (id, tenant_id, user_id, role, status) values
@@ -114,6 +121,7 @@ insert into public.memberships (id, tenant_id, user_id, role, status) values
   (${lit(membershipAdminA)}, ${lit(A)}, ${lit(profileAdminA)}, 'admin', 'active'),
   (${lit(membershipCallerA)}, ${lit(A)}, ${lit(profileCallerA)}, 'caller', 'active'),
   (${lit(membershipViewerA)}, ${lit(A)}, ${lit(profileViewerA)}, 'viewer', 'active'),
+  (${lit(membershipCallerDelete)}, ${lit(A)}, ${lit(profileCallerDelete)}, 'caller', 'active'),
   (${lit(membershipOwnerB)}, ${lit(B)}, ${lit(profileOwnerB)}, 'owner', 'active');
 
 insert into public.ks_services (id, name, corridor, description, stage1_fee, stage2_fee, tenant_id)
@@ -143,10 +151,10 @@ values (${lit(centreA)}, 'Audit Centre A', 'Dhaka', '+8801700000001', 'cold', ${
 const structural = block('structure', [
   count(
     'structure',
-    'audit_events has the ten contract columns',
+    'audit_events has the eleven contract columns',
     `select count(*) from information_schema.columns
      where table_schema = 'public' and table_name = 'audit_events'`,
-    10,
+    11,
   ),
   count(
     'structure',
@@ -184,6 +192,14 @@ const structural = block('structure', [
   ),
   count(
     'structure',
+    'actor_name is a nullable text snapshot',
+    `select count(*) from information_schema.columns
+     where table_schema = 'public' and table_name = 'audit_events'
+       and column_name = 'actor_name' and udt_name = 'text' and is_nullable = 'YES'`,
+    1,
+  ),
+  count(
+    'structure',
     'the primary key is the event id',
     `select count(*) from pg_constraint
      where conrelid = 'public.audit_events'::regclass and contype = 'p'`,
@@ -191,14 +207,13 @@ const structural = block('structure', [
   ),
   count(
     'structure',
-    'actor_user_id references the profile table and nulls on profile delete',
+    'actor_user_id has no foreign key, so a profile deletion cannot rewrite the log',
     `select count(*) from pg_constraint c
      join pg_class t on t.oid = c.conrelid
      where c.contype = 'f' and t.relnamespace = 'public'::regnamespace and t.relname = 'audit_events'
-       and c.confrelid = 'public.users'::regclass and c.confdeltype = 'n'
        and c.conkey = array[(select attnum from pg_attribute
                              where attrelid = t.oid and attname = 'actor_user_id')]`,
-    1,
+    0,
   ),
   count(
     'structure',
@@ -227,6 +242,15 @@ const structural = block('structure', [
      where schemaname = 'public' and tablename = 'audit_events'
        and indexname = 'audit_events_tenant_actor_created_idx'
        and indexdef like '%(tenant_id, actor_user_id, created_at DESC)%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'the historical actor name filter index is (tenant_id, actor_name, created_at desc)',
+    `select count(*) from pg_indexes
+     where schemaname = 'public' and tablename = 'audit_events'
+       and indexname = 'audit_events_tenant_actor_name_created_idx'
+       and indexdef like '%(tenant_id, actor_name, created_at DESC)%'`,
     1,
   ),
   count(
@@ -313,13 +337,15 @@ const structural = block('structure', [
   ),
   count(
     'structure',
-    'the writer function is definer, pathless and reads the claim helpers',
+    'the writer function is definer, pathless and reads the claim helpers and the actor name',
     `select count(*) from pg_proc
      where oid = 'public.record_audit_event()'::regprocedure
        and prosecdef and proconfig = array['search_path=""']::text[]
        and prosrc like '%current_tenant_id%'
        and prosrc like '%current_profile_id%'
        and prosrc like '%current_member_role%'
+       and prosrc like '%actor_name%'
+       and prosrc like '%public.users%'
        and prosrc like '%audit_redact%'`,
     1,
   ),
@@ -432,7 +458,7 @@ const ownerWrites = block('owner_a', [
     `select count(*) from public.audit_events
      where tenant_id = ${lit(A)} and action = 'candidate_file.updated'
        and target_type = 'candidate_file' and target_id = ${lit(candidateA)}
-       and actor_user_id = ${lit(profileOwnerA)} and actor_role = 'owner'
+       and actor_user_id = ${lit(profileOwnerA)} and actor_name = 'Owner Audit' and actor_role = 'owner'
        and before->>'stage' = 'lead' and after->>'stage' = 'visa'
        and (before->>'stage1_fee')::numeric = 20000
        and (after->>'stage1_fee')::numeric = 25000`,
@@ -668,7 +694,7 @@ const directWrite = block('direct', [
     'the event falls back to the row tenant and records no actor',
     `select count(*) from public.audit_events
      where action = 'candidate_file.updated' and target_id = ${lit(candidateA)}
-       and tenant_id = ${lit(A)} and actor_user_id is null and actor_role is null
+       and tenant_id = ${lit(A)} and actor_user_id is null and actor_name is null and actor_role is null
        and after->>'notes' = 'Direct server note.'`,
     1,
   ),
@@ -691,6 +717,14 @@ const ownerBWrites = block('owner_b', [
     'owner_b',
     'tenant B has one event',
     `select count(*) from public.audit_events where tenant_id = ${lit(B)}`,
+    1,
+  ),
+  count(
+    'owner_b',
+    'the tenant B event snapshots its own actor name',
+    `select count(*) from public.audit_events
+     where tenant_id = ${lit(B)} and actor_user_id = ${lit(profileOwnerB)}
+       and actor_name = 'Owner Audit B'`,
     1,
   ),
 ]);
@@ -769,6 +803,139 @@ const ownerBReads = block('owner_b', [
     'reads zero of tenant A\'s events',
     `select count(*) from public.audit_events where tenant_id = ${lit(A)}`,
     0,
+  ),
+]);
+
+// ---------------------------------------------------------------------------
+// A profile that appears in the log can still be deleted. The event keeps the
+// historical id and the name captured at write time; no FK action mutates the
+// append-only table. The b2b_partners FK does null the centre assignment, which
+// writes its own assignment event as the owner.
+// ---------------------------------------------------------------------------
+const ownerAssignsForDeletion = block('owner_a', [
+  rows(
+    'owner_a',
+    'assigns the centre to a caller who will be deleted',
+    `update public.b2b_partners
+     set assigned_to_user_id = ${lit(profileCallerDelete)}, assigned_caller_pin = null
+     where id = ${lit(centreA)}`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the reassignment writes one assignment event for the new caller',
+    `select count(*) from public.audit_events
+     where action = 'centre.assignment_changed' and target_id = ${lit(centreA)}
+       and after->>'assigned_to_user_id' = ${lit(profileCallerDelete)}`,
+    1,
+  ),
+]);
+
+const callerDeleteWrites = block('caller_delete', [
+  rows(
+    'caller_delete',
+    'updates the centre assigned to it',
+    `update public.b2b_partners set status = 'follow_up' where id = ${lit(centreA)}`,
+    1,
+  ),
+]);
+
+const deleteProfileWithHistory = block('owner_a', [
+  rows(
+    'owner_a',
+    'deletes a profile that appears in an audit event',
+    `delete from public.users where id = ${lit(profileCallerDelete)}`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the deleted profile is gone',
+    `select count(*) from public.users where id = ${lit(profileCallerDelete)}`,
+    0,
+  ),
+  count(
+    'owner_a',
+    'the membership cascaded away with the profile',
+    `select count(*) from public.memberships where user_id = ${lit(profileCallerDelete)}`,
+    0,
+  ),
+  count(
+    'owner_a',
+    'the historical event survives with the same actor id',
+    `select count(*) from public.audit_events
+     where action = 'centre.status_changed' and target_id = ${lit(centreA)}
+       and actor_user_id = ${lit(profileCallerDelete)}`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the historical event still carries the deleted actor name',
+    `select count(*) from public.audit_events
+     where action = 'centre.status_changed' and target_id = ${lit(centreA)}
+       and actor_name = 'Caller Delete'`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the historical id and name still match each other',
+    `select count(*) from public.audit_events
+     where actor_user_id = ${lit(profileCallerDelete)} and actor_name = 'Caller Delete'`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the historical event still shows the caller role and the status change',
+    `select count(*) from public.audit_events
+     where action = 'centre.status_changed' and target_id = ${lit(centreA)}
+       and actor_user_id = ${lit(profileCallerDelete)}
+       and actor_name = 'Caller Delete' and actor_role = 'caller'
+       and before->>'status' = 'eager' and after->>'status' = 'follow_up'`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the actor filter by id still finds the deleted actor',
+    `select count(*) from public.audit_events where actor_user_id = ${lit(profileCallerDelete)}`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the actor filter by name still finds the deleted actor',
+    `select count(*) from public.audit_events where actor_name = 'Caller Delete'`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the centre assignment was nulled by the users foreign key',
+    `select count(*) from public.b2b_partners
+     where id = ${lit(centreA)} and assigned_to_user_id is null`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'the foreign-key nulling wrote its own assignment event',
+    `select count(*) from public.audit_events
+     where action = 'centre.assignment_changed' and target_id = ${lit(centreA)}
+       and before->>'assigned_to_user_id' = ${lit(profileCallerDelete)}
+       and after->>'assigned_to_user_id' is null
+       and actor_user_id = ${lit(profileOwnerA)}`,
+    1,
+  ),
+  denied(
+    'owner_a',
+    'the historical event still cannot be updated after the profile delete',
+    `update public.audit_events set actor_name = 'forged' where actor_user_id = ${lit(profileCallerDelete)}`,
+  ),
+  denied(
+    'owner_a',
+    'the historical event still cannot be deleted after the profile delete',
+    `delete from public.audit_events where actor_user_id = ${lit(profileCallerDelete)}`,
+  ),
+  count(
+    'owner_a',
+    'the deletion and its two writes leave seventeen tenant A events',
+    `select count(*) from public.audit_events where tenant_id = ${lit(A)}`,
+    17,
   ),
 ]);
 
@@ -927,7 +1094,7 @@ const rollbackChecks = block('rollback', [
     'rollback',
     'the tenant event count did not move',
     `select count(*) from public.audit_events where tenant_id = ${lit(A)}`,
-    14,
+    17,
   ),
 ]);
 
@@ -960,6 +1127,12 @@ const sql = [
   viewerAReads,
   asIdentity(claimsFor(authOwnerB, B, 'owner', 'ALL')) + 'set local role authenticated;',
   ownerBReads,
+  asIdentity(claimsFor(authOwnerA, A, 'owner', 'ALL')) + 'set local role authenticated;',
+  ownerAssignsForDeletion,
+  asIdentity(claimsFor(authCallerDelete, A, 'caller', 'CALLER_1')) + 'set local role authenticated;',
+  callerDeleteWrites,
+  asIdentity(claimsFor(authOwnerA, A, 'owner', 'ALL')) + 'set local role authenticated;',
+  deleteProfileWithHistory,
   // A temporary grant lets the policy layer answer with zero rows. It is
   // revoked before the shipped-state assertions, all inside the transaction.
   'reset role;',
@@ -1072,10 +1245,10 @@ try {
        (select count(*) from public.tenants where id in (${lit(A)}, ${lit(B)})) as tenants,
        (select count(*) from public.users
         where id in (${lit(profileOwnerA)}, ${lit(profileAdminA)}, ${lit(profileCallerA)},
-                     ${lit(profileViewerA)}, ${lit(profileOwnerB)})) as profiles,
+                     ${lit(profileViewerA)}, ${lit(profileCallerDelete)}, ${lit(profileOwnerB)})) as profiles,
        (select count(*) from public.memberships
         where id in (${lit(membershipOwnerA)}, ${lit(membershipAdminA)}, ${lit(membershipCallerA)},
-                     ${lit(membershipViewerA)}, ${lit(membershipOwnerB)})) as memberships,
+                     ${lit(membershipViewerA)}, ${lit(membershipCallerDelete)}, ${lit(membershipOwnerB)})) as memberships,
        (select count(*) from public.ks_services where id in (${lit(serviceA)}, ${lit(serviceNew)})) as services,
        (select count(*) from public.ks_candidate_files
         where id in (${lit(candidateA)}, ${lit(candidateDelete)}, ${lit(candidateB)})) as candidates,
