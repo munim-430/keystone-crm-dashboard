@@ -13,7 +13,8 @@ import { supabaseGateway } from './lib/supabase-gateway.mjs';
 
 function readJsonFile(label, file) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    const source = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    return JSON.parse(source);
   } catch (error) {
     throw new Error(`Could not read ${label} file "${file}": ${error instanceof Error ? error.message : error}`);
   }

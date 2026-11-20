@@ -49,6 +49,7 @@ export function supabaseGateway(admin, { siteUrl = '' } = {}) {
         }
         fail(error, 'Could not create the owner invite.');
       }
+      if (!data?.user?.id) throw new Error('The invite response did not include a user id.');
       return {
         userId: data.user.id,
         actionLink: data.properties?.action_link ?? null,

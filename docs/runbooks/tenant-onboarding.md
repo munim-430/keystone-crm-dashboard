@@ -135,7 +135,8 @@ node scripts/onboard-tenant.mjs \
 The script:
 
 1. refuses an existing slug (or, with `--update-settings`, replaces **only**
-   that tenant's settings and touches no owner, hub or pipeline row);
+   that tenant's settings and touches no owner, hub or pipeline row; the update
+   run still requires the same arguments, and the owner/hub values are ignored);
 2. creates the Supabase Auth invite first, so an email that already has an
    account fails before any tenant row exists;
 3. inserts the tenant (`status = active`), the owner profile, an owner
@@ -175,8 +176,11 @@ hub/district pair is an error.
 4. If this tenant has its own deployment, set `TENANT_SLUG`,
    `PAGE_TENANT_ID` and `VITE_TENANT_SLUG` in that deployment's environment and
    redeploy. No source change is needed. Do not set `TENANT_SLUG` on a shared
-   multi-tenant staging deployment; signed-in members carry their tenant in the
-   token, and the signed-out card can use `?slug=acme`.
+   multi-tenant staging deployment: signed-in members carry their tenant in the
+   token, and the signed-out card falls back to the neutral brand unless
+   `VITE_TENANT_SLUG` pins one. Per-tenant sign-in branding needs a deployment
+   (or build) per tenant; the server's `?slug=` option is for API checks, not
+   the React card.
 
 Acceptance for the owner session:
 
