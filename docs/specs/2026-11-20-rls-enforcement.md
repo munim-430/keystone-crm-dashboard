@@ -134,9 +134,16 @@ page HTML contains no tenant data, and its data calls must carry the JWT.
 
 - "All in tenant" always carries `tenant_id = claim tenant_id`. The policy never
   exists without that predicate.
-- Caller updates to a centre require
-  `assigned_to_user_id = auth.uid()` or `assigned_caller_pin = claim pin` during
-  the transition. The pin fallback is removed once every caller is on an account.
+- Caller updates to a centre require the caller's profile id
+  (`public.current_profile_id()`, which resolves `auth.uid()` to `users.id`) or
+  `assigned_caller_pin = claim pin` during the transition. The pin fallback is
+  removed once every caller is on an account.
+- A caller may claim work the batch lease has left with nobody: both assignment
+  fields null, or an expired `lease_expires_at`, and only when the centre's
+  district is in the caller's hub. The claim must end assigned to that caller
+  (profile id or own PIN); a caller cannot claim another caller's centre, write
+  another caller's PIN, hand a centre to another caller, or move a centre out of
+  the hub. `lease_b2b_batch` uses this path.
 - Caller inserts into `b2b_call_logs` require `user_id = auth.uid()` and the
   centre's tenant to match. A caller cannot forge another person's log.
 - Eager review-queue inserts require `submitted_by_user_id = auth.uid()`.

@@ -91,16 +91,34 @@ applied**. It adds the token claims, the `hub_districts` reference table and the
 policy matrix, then revokes `anon` grants. Applying it before the dashboard and
 the caller app send the user's JWT will blank every page and block every caller.
 
-Prove it without touching the database:
+Prove it without persisting the migration. The harness needs an explicit target;
+it has no default and refuses the production project unless `--allow-production`
+is passed.
 
 ```bash
-npm run test:rls
+# Routine run: a staging project.
+SUPABASE_PROJECT_REF=<staging-ref> npm run test:rls
+
+# The current production project, deliberately opted in.
+SUPABASE_PROJECT_REF=myuvhvmdftaxvdhrwwmu npm run test:rls -- --allow-production
 ```
 
+Even inside `begin … rollback`, the migration runs `ALTER TABLE … ENABLE RLS`
+and `REVOKE ALL` on every public table, which takes **ACCESS EXCLUSIVE locks
+until the rollback**. The harness sets `lock_timeout = 5s`, so it fails fast
+rather than queueing behind a busy table. Run it in a maintenance window, never
+while the dashboard or caller app is serving; use staging for routine runs.
+
 The harness applies the migration inside `begin … rollback` through the
-Management API, runs the matrix as anonymous, owner A, owner B, caller A, admin
-A and viewer A, and exits non-zero if any assertion fails. It seeds two
-disposable tenants; nothing is persisted.
+Management API, runs the matrix as anonymous, owner A, owner B, caller A, caller
+A2, admin A and viewer A, and exits non-zero if any assertion fails. It seeds
+two disposable tenants; nothing is persisted.
+
+There is no permissive down-migration. To reverse enforcement, restore the
+pre-migration backup or run the inverse in a transaction: drop the guard
+triggers and functions and the `rls_*` policies, restore the previous policy set
+and grants, and disable RLS on the tenancy layer. Do not ship a permanent
+`USING (true)` fallback.
 
 Claim names: `tenant_id`, `member_role`, `hub`. The top-level JWT `role` claim
 belongs to PostgREST (`authenticated`/`anon`); the membership role is

@@ -18,6 +18,12 @@
 -- Idempotent. The migration runner wraps this file in a transaction. Do not
 -- apply it before both apps send the user's JWT: enforcement hides every row
 -- from a request that has no tenant claim.
+--
+-- Rollback: this file deliberately ships no permissive down-migration. To
+-- reverse enforcement, restore the pre-migration backup, or run the inverse in
+-- a transaction: drop the guard triggers and functions and the rls_* policies,
+-- restore the previous policy set and grants, and disable RLS on the tenancy
+-- layer. Never recreate a permanent USING (true) fallback.
 
 -- ---------------------------------------------------------------------------
 -- 1. Claim helpers
@@ -378,16 +384,116 @@ with check (
   and pin is not distinct from (select public.current_caller_pin())
 );
 
-create policy rls_users_manage_staff on public.users
+-- The owner manages every profile. An admin manages profiles in the tenant
+-- except a profile that carries an owner membership: an admin must not be able
+-- to rewrite the owner's account link, PIN or profile out from under the
+-- owner. The auth_user_id/PIN columns are pinned by the guard trigger below,
+-- because row policies cannot compare OLD and NEW columns.
+create policy rls_users_manage_owner on public.users
 for all to authenticated
 using (
   tenant_id = (select public.current_tenant_id())
-  and (select public.current_member_role()) in ('owner', 'admin')
+  and (select public.current_member_role()) = 'owner'
 )
 with check (
   tenant_id = (select public.current_tenant_id())
-  and (select public.current_member_role()) in ('owner', 'admin')
+  and (select public.current_member_role()) = 'owner'
 );
+
+-- The admin policy is split by command on purpose. A FOR ALL policy's USING
+-- expression also applies to SELECT; if it queried memberships, the memberships
+-- policy's "profile belongs to this tenant" check would query users and recurse.
+create policy rls_users_manage_admin_insert on public.users
+for insert to authenticated
+with check (
+  tenant_id = (select public.current_tenant_id())
+  and (select public.current_member_role()) = 'admin'
+  and not exists (
+    select 1 from public.memberships m
+    where m.tenant_id = users.tenant_id
+      and m.user_id = users.id
+      and m.role = 'owner'
+  )
+);
+
+create policy rls_users_manage_admin_update on public.users
+for update to authenticated
+using (
+  tenant_id = (select public.current_tenant_id())
+  and (select public.current_member_role()) = 'admin'
+  and not exists (
+    select 1 from public.memberships m
+    where m.tenant_id = users.tenant_id
+      and m.user_id = users.id
+      and m.role = 'owner'
+  )
+)
+with check (
+  tenant_id = (select public.current_tenant_id())
+  and (select public.current_member_role()) = 'admin'
+  and not exists (
+    select 1 from public.memberships m
+    where m.tenant_id = users.tenant_id
+      and m.user_id = users.id
+      and m.role = 'owner'
+  )
+);
+
+create policy rls_users_manage_admin_delete on public.users
+for delete to authenticated
+using (
+  tenant_id = (select public.current_tenant_id())
+  and (select public.current_member_role()) = 'admin'
+  and not exists (
+    select 1 from public.memberships m
+    where m.tenant_id = users.tenant_id
+      and m.user_id = users.id
+      and m.role = 'owner'
+  )
+);
+
+-- Only an owner (or a service-role server function with no membership claim)
+-- may link an Auth account or set a PIN. This closes the two-step escalation
+-- where an admin nulls their own auth_user_id and then points the owner
+-- profile at their own Auth account. It also keeps the legacy PIN, which is a
+-- caller write key in the transition, out of an admin's reach.
+create or replace function public.guard_user_credentials()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_role text := public.current_member_role();
+begin
+  if actor_role is null or actor_role = 'owner' then
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if new.auth_user_id is distinct from old.auth_user_id then
+      raise exception 'only an owner can change a profile account link' using errcode = '42501';
+    end if;
+    if new.pin is distinct from old.pin then
+      raise exception 'only an owner can change a profile PIN' using errcode = '42501';
+    end if;
+  elsif tg_op = 'INSERT' then
+    if new.auth_user_id is not null or new.pin is not null then
+      raise exception 'only an owner can create a profile account link or PIN' using errcode = '42501';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+comment on function public.guard_user_credentials() is
+  'Pins users.auth_user_id and users.pin for non-owner clients; an admin cannot rewrite an account link or PIN.';
+
+drop trigger if exists users_guard_credentials on public.users;
+create trigger users_guard_credentials
+before insert or update on public.users
+for each row execute function public.guard_user_credentials();
 
 -- b2b_partners: staff and viewers read the tenant; a caller reads the districts
 -- in their hub plus the centres assigned to them, and updates a centre assigned
@@ -430,7 +536,11 @@ with check (
   and (select public.current_member_role()) in ('owner', 'admin')
 );
 
-create policy rls_b2b_partners_update_caller on public.b2b_partners
+-- An owner may assign a centre outside the caller's hub, so assignment alone
+-- authorises an update. The row must end assigned to that caller by profile id
+-- or by the caller's own PIN; a caller cannot hand a centre to another caller
+-- or write another caller's PIN.
+create policy rls_b2b_partners_update_assigned_caller on public.b2b_partners
 for update to authenticated
 using (
   tenant_id = (select public.current_tenant_id())
@@ -438,22 +548,63 @@ using (
   and (
     assigned_to_user_id = (select public.current_profile_id())
     or assigned_caller_pin = (select public.current_caller_pin())
-    or (
-      (assigned_to_user_id is null or lease_expires_at < now())
-      and exists (
-        select 1 from public.hub_districts hd
-        where hd.tenant_id = b2b_partners.tenant_id
-          and hd.hub = (select public.current_hub())
-          and hd.district = b2b_partners.district
-      )
-    )
   )
 )
 with check (
   tenant_id = (select public.current_tenant_id())
   and (select public.current_member_role()) = 'caller'
   and (
-    assigned_to_user_id = (select public.current_profile_id())
+    (
+      assigned_to_user_id = (select public.current_profile_id())
+      and (
+        assigned_caller_pin is null
+        or assigned_caller_pin = (select public.current_caller_pin())
+      )
+    )
+    or (
+      assigned_to_user_id is null
+      and assigned_caller_pin = (select public.current_caller_pin())
+    )
+  )
+);
+
+-- The batch lease claims work that belongs to nobody: both assignment fields
+-- null, or an expired lease. A row carrying another caller's PIN with no
+-- expiry is not claimable. The claim must stay inside the caller's hub, and
+-- the result must end assigned to the caller.
+create policy rls_b2b_partners_claim_caller on public.b2b_partners
+for update to authenticated
+using (
+  tenant_id = (select public.current_tenant_id())
+  and (select public.current_member_role()) = 'caller'
+  and (
+    (assigned_to_user_id is null and assigned_caller_pin is null)
+    or lease_expires_at < now()
+  )
+  and exists (
+    select 1 from public.hub_districts hd
+    where hd.tenant_id = b2b_partners.tenant_id
+      and hd.hub = (select public.current_hub())
+      and hd.district = b2b_partners.district
+  )
+)
+with check (
+  tenant_id = (select public.current_tenant_id())
+  and (select public.current_member_role()) = 'caller'
+  and exists (
+    select 1 from public.hub_districts hd
+    where hd.tenant_id = b2b_partners.tenant_id
+      and hd.hub = (select public.current_hub())
+      and hd.district = b2b_partners.district
+  )
+  and (
+    (
+      assigned_to_user_id = (select public.current_profile_id())
+      and (
+        assigned_caller_pin is null
+        or assigned_caller_pin = (select public.current_caller_pin())
+      )
+    )
     or (
       assigned_to_user_id is null
       and assigned_caller_pin = (select public.current_caller_pin())
@@ -509,6 +660,65 @@ with check (
   and (select public.current_member_role()) = 'caller'
   and employee = (select public.current_caller_pin())
 );
+
+-- Row policies cannot compare OLD and NEW districts. This trigger keeps a
+-- caller inside their territory: a district change is allowed only when both
+-- the old and the new district are in the caller's hub. A caller can still
+-- update the status or notes of an assigned centre outside the hub, but cannot
+-- drag it somewhere else.
+create or replace function public.guard_caller_centre_district()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_role text := public.current_member_role();
+  old_in_hub boolean;
+  new_in_hub boolean;
+begin
+  if actor_role is distinct from 'caller' then
+    return new;
+  end if;
+
+  if new.district is not distinct from old.district then
+    return new;
+  end if;
+
+  select exists (
+    select 1 from public.hub_districts hd
+    where hd.tenant_id = old.tenant_id
+      and hd.hub = public.current_hub()
+      and hd.district = old.district
+  ) into old_in_hub;
+
+  select exists (
+    select 1 from public.hub_districts hd
+    where hd.tenant_id = new.tenant_id
+      and hd.hub = public.current_hub()
+      and hd.district = new.district
+  ) into new_in_hub;
+
+  if old_in_hub and new_in_hub then
+    return new;
+  end if;
+
+  raise exception 'a caller cannot move a centre out of their hub' using errcode = '42501';
+end;
+$$;
+
+comment on function public.guard_caller_centre_district() is
+  'Callers may move a centre only between districts in their own hub; assigned out-of-hub centres stay put.';
+
+drop trigger if exists b2b_partners_guard_caller_district on public.b2b_partners;
+create trigger b2b_partners_guard_caller_district
+before update on public.b2b_partners
+for each row execute function public.guard_caller_centre_district();
+
+drop trigger if exists b2b_centers_guard_caller_district on public.b2b_centers;
+create trigger b2b_centers_guard_caller_district
+before update on public.b2b_centers
+for each row execute function public.guard_caller_centre_district();
 
 -- b2b_call_logs: staff and viewers read the tenant; a caller writes and reads
 -- only their own log, and only against a centre in the tenant.

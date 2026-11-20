@@ -7,10 +7,16 @@
 // back. Nothing from this run survives.
 //
 // Required environment:
-//   SUPABASE_ACCESS_TOKEN  personal access token (environment or .env.local)
-//   SUPABASE_PROJECT_REF   project ref; defaults to this project
+//   SUPABASE_ACCESS_TOKEN   personal access token (environment or .env.local)
+//   SUPABASE_PROJECT_REF    explicit project ref; there is no default
 //
-// Usage: npm run test:rls
+// The migration takes ACCESS EXCLUSIVE locks on every public table
+// (ALTER TABLE … ENABLE RLS, REVOKE ALL) until the rollback, so the harness
+// refuses the known production project unless --allow-production is passed.
+//
+// Usage:
+//   SUPABASE_PROJECT_REF=<staging-ref> npm run test:rls
+//   SUPABASE_PROJECT_REF=myuvhvmdftaxvdhrwwmu npm run test:rls -- --allow-production
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,15 +42,31 @@ function loadEnvFile(file) {
 
 loadEnvFile(path.join(root, '.env.local'));
 
+const PRODUCTION_REF = 'myuvhvmdftaxvdhrwwmu';
+const args = process.argv.slice(2);
+const allowProduction = args.includes('--allow-production');
+const migrationArg = args.find((arg) => !arg.startsWith('--'));
+
 const token = process.env.SUPABASE_ACCESS_TOKEN;
-const ref = process.env.SUPABASE_PROJECT_REF || 'myuvhvmdftaxvdhrwwmu';
+const ref = process.env.SUPABASE_PROJECT_REF;
 if (!token) {
   console.error('SUPABASE_ACCESS_TOKEN is required (environment or .env.local).');
   process.exit(1);
 }
+if (!ref) {
+  console.error('SUPABASE_PROJECT_REF is required; the harness will not guess a project.');
+  console.error('Use a staging project ref, or pass the production ref with --allow-production.');
+  process.exit(1);
+}
+if (ref === PRODUCTION_REF && !allowProduction) {
+  console.error('Refusing to run against production without --allow-production.');
+  console.error('The migration takes ACCESS EXCLUSIVE locks on every public table until rollback.');
+  console.error(`Re-run with: SUPABASE_PROJECT_REF=${PRODUCTION_REF} npm run test:rls -- --allow-production`);
+  process.exit(1);
+}
 
-const migrationPath = process.argv[2]
-  ? path.resolve(root, process.argv[2])
+const migrationPath = migrationArg
+  ? path.resolve(root, migrationArg)
   : path.join(root, 'supabase/migrations/20261120_03_rls_enforcement.sql');
 if (!existsSync(migrationPath)) {
   console.error(`Migration not found: ${migrationPath}`);
@@ -86,6 +108,7 @@ const partnerOther = 'rls-a-other';
 const partnerFar = 'rls-a-far';
 const partnerAssignedFar = 'rls-a-assigned-far';
 const partnerPinned = 'rls-a-pinned';
+const partnerClaimPin = 'rls-a-claim-pin';
 const partnerFree = 'rls-a-free';
 const partnerB = 'rls-b-one';
 const logA = '11111111-0000-0000-0000-0000000000a1';
@@ -171,6 +194,7 @@ insert into public.b2b_partners (id, name, district, phone, status, assigned_to_
   (${lit(partnerFar)}, 'A Far', 'Rajshahi', '+8801700000003', 'cold', null, null, ${lit(A)}),
   (${lit(partnerAssignedFar)}, 'A Assigned Far', 'Rajshahi', '+8801700000006', 'cold', ${lit(profileCallerA)}, '9001', ${lit(A)}),
   (${lit(partnerPinned)}, 'A Pinned', 'Cumilla', '+8801700000007', 'cold', null, '9001', ${lit(A)}),
+  (${lit(partnerClaimPin)}, 'A Claim Pin', 'Cumilla', '+8801700000008', 'cold', null, null, ${lit(A)}),
   (${lit(partnerFree)}, 'A Free', 'Cumilla', '+8801700000004', 'cold', null, null, ${lit(A)}),
   (${lit(partnerB)}, 'B One', 'Cumilla', '+8801700000005', 'cold', null, null, ${lit(B)});
 
@@ -308,10 +332,24 @@ do $$
 declare
   result jsonb;
 begin
+  perform pg_temp.expect_count('structure', 'lock_timeout is bounded',
+    $sql$select case when current_setting('lock_timeout') = '5s' then 1 else 0 end$sql$, 1);
   perform pg_temp.expect_count('structure', 'every public table has RLS enabled',
     $sql$select count(*) from pg_tables where schemaname = 'public' and not rowsecurity$sql$, 0);
   perform pg_temp.expect_count('structure', 'no permissive true policy remains',
     $sql$select count(*) from pg_policies where schemaname = 'public' and (qual = 'true' or with_check = 'true')$sql$, 0);
+  perform pg_temp.expect_count('structure', 'only schema_migrations has RLS without a policy',
+    $sql$select count(*)
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public'
+            and c.relkind = 'r'
+            and c.relrowsecurity
+            and c.relname <> 'schema_migrations'
+            and not exists (
+              select 1 from pg_policies p
+              where p.schemaname = 'public' and p.tablename = c.relname
+            )$sql$, 0);
   perform pg_temp.expect_count('structure', 'anon holds no table privilege',
     $sql$select count(*) from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon'$sql$, 0);
   perform pg_temp.expect_count('structure', 'authenticated cannot read schema_migrations',
@@ -324,8 +362,8 @@ begin
     $sql$select count(*) from pg_policies where schemaname = 'public' and tablename = 'tenants'$sql$, 2);
   perform pg_temp.expect_count('structure', 'memberships has four policies',
     $sql$select count(*) from pg_policies where schemaname = 'public' and tablename = 'memberships'$sql$, 4);
-  perform pg_temp.expect_count('structure', 'users has four policies',
-    $sql$select count(*) from pg_policies where schemaname = 'public' and tablename = 'users'$sql$, 4);
+  perform pg_temp.expect_count('structure', 'users has seven policies',
+    $sql$select count(*) from pg_policies where schemaname = 'public' and tablename = 'users'$sql$, 7);
   perform pg_temp.expect_count('structure', 'hub_districts has one read policy',
     $sql$select count(*) from pg_policies where schemaname = 'public' and tablename = 'hub_districts'$sql$, 1);
   perform pg_temp.expect_count('structure', 'schema_migrations has no client policy',
@@ -450,7 +488,7 @@ const ownerA = block('owner_a', [
   count('owner_a', 'cannot read the tenant B hub map', `select count(*) from public.hub_districts where tenant_id = '${B}'`, 0),
   denied('owner_a', 'cannot edit hub reference data', `insert into public.hub_districts (tenant_id, hub, district) values ('${A}', 'CALLER_3', 'Tangail')`),
 
-  count('owner_a', 'reads six tenant A centres', 'select count(*) from public.b2b_partners', 6),
+  count('owner_a', 'reads seven tenant A centres', 'select count(*) from public.b2b_partners', 7),
   count('owner_a', 'cannot read the tenant B centre', `select count(*) from public.b2b_partners where tenant_id = '${B}'`, 0),
   rows('owner_a', 'updates a tenant A centre', `update public.b2b_partners set notes = '[]'::jsonb where id = '${partnerAssigned}'`, 1),
   rows('owner_a', 'cannot update the tenant B centre', `update public.b2b_partners set notes = '[]'::jsonb where id = '${partnerB}'`, 0),
@@ -603,7 +641,7 @@ const viewerA = block('viewer_a', [
   rows('viewer_a', 'cannot update own profile', `update public.users set name = name where id = '${profileViewerA}'`, 0),
   count('viewer_a', 'reads the tenant A hub map', 'select count(*) from public.hub_districts', 3),
   denied('viewer_a', 'cannot insert hub reference data', `insert into public.hub_districts (tenant_id, hub, district) values ('${A}', 'CALLER_3', 'Khulna')`),
-  count('viewer_a', 'reads six tenant A centres', 'select count(*) from public.b2b_partners', 6),
+  count('viewer_a', 'reads seven tenant A centres', 'select count(*) from public.b2b_partners', 7),
   rows('viewer_a', 'cannot update a centre', `update public.b2b_partners set notes = '[]'::jsonb where id = '${partnerAssigned}'`, 0),
   denied('viewer_a', 'cannot insert a centre', `insert into public.b2b_partners (id, name, district, phone, tenant_id) values ('rls-a-viewer-new', 'X', 'Cumilla', '+8801700000095', '${A}')`),
   rows('viewer_a', 'cannot delete a centre', `delete from public.b2b_partners where id = '${partnerFree}'`, 0),
@@ -640,6 +678,14 @@ const viewerA = block('viewer_a', [
 const adminA = block('admin_a', [
   count('admin_a', 'reads the tenant directory', 'select count(*) from public.users', 6),
   count('admin_a', 'reads every membership', 'select count(*) from public.memberships', 5),
+  rows('admin_a', 'updates own profile', `update public.users set name = name where id = '${profileAdminA}'`, 1),
+  rows('admin_a', 'updates a non-owner profile', `update public.users set name = name where id = '${profileCallerA}'`, 1),
+  denied('admin_a', 'cannot unlink own Auth account', `update public.users set auth_user_id = null where id = '${profileAdminA}'`),
+  denied('admin_a', 'cannot change own PIN', `update public.users set pin = '9999' where id = '${profileAdminA}'`),
+  denied('admin_a', 'cannot insert a profile with an Auth link', `insert into public.users (id, name, role, hub, tenant_id, auth_user_id) values ('11111111-0000-0000-0000-0000000000ab', 'Admin Made', 'counselor', 'ALL', '${A}', 'dddddddd-0000-0000-0000-000000000001')`),
+  rows('admin_a', 'cannot rewrite the owner Auth account', `update public.users set auth_user_id = '${authAdminA}' where id = '${profileOwnerA}'`, 0),
+  rows('admin_a', 'cannot change the owner PIN', `update public.users set pin = '9999' where id = '${profileOwnerA}'`, 0),
+  rows('admin_a', 'cannot delete the owner profile', `delete from public.users where id = '${profileOwnerA}'`, 0),
   rows('admin_a', 'cannot update the tenant settings', `update public.tenants set name = name where id = '${A}'`, 0),
   rows('admin_a', 'updates a centre', `update public.b2b_partners set notes = '[]'::jsonb where id = '${partnerAssigned}'`, 1),
   rows('admin_a', 'updates a call log', `update public.b2b_call_logs set notes = notes where id = '${logA}'`, 1),
@@ -672,19 +718,24 @@ const callerA = block('caller_a', [
   rows('caller_a', 'cannot update another profile', `update public.users set name = name where id = '${profileCallerA2}'`, 0),
   count('caller_a', 'reads the tenant A hub map', 'select count(*) from public.hub_districts', 3),
 
-  count('caller_a', 'reads five centres including assigned work', 'select count(*) from public.b2b_partners', 5),
+  count('caller_a', 'reads six centres including assigned work', 'select count(*) from public.b2b_partners', 6),
   count('caller_a', 'cannot read the other hub centre', `select count(*) from public.b2b_partners where id = '${partnerFar}'`, 0),
   count('caller_a', 'cannot read the tenant B centre', `select count(*) from public.b2b_partners where tenant_id = '${B}'`, 0),
   count('caller_a', 'reads an assigned centre outside the hub', `select count(*) from public.b2b_partners where id = '${partnerAssignedFar}'`, 1),
   count('caller_a', 'reads a pin-assigned centre', `select count(*) from public.b2b_partners where id = '${partnerPinned}'`, 1),
+  count('caller_a', 'reads the unclaimed pin-claim centre', `select count(*) from public.b2b_partners where id = '${partnerClaimPin}'`, 1),
   rows('caller_a', 'updates an assigned centre', `update public.b2b_partners set status = 'follow_up' where id = '${partnerAssigned}'`, 1),
   rows('caller_a', 'updates an assigned centre outside the hub', `update public.b2b_partners set status = 'follow_up' where id = '${partnerAssignedFar}'`, 1),
   rows('caller_a', 'updates a pin-assigned centre', `update public.b2b_partners set status = 'follow_up' where id = '${partnerPinned}'`, 1),
   denied('caller_a', 'cannot move an assigned centre to another tenant', `update public.b2b_partners set tenant_id = '${B}' where id = '${partnerAssigned}'`),
   denied('caller_a', 'cannot assign a centre to another caller', `update public.b2b_partners set assigned_to_user_id = '${profileCallerA2}' where id = '${partnerAssigned}'`),
+  denied('caller_a', 'cannot write another caller pin on an assigned centre', `update public.b2b_partners set assigned_caller_pin = '9002' where id = '${partnerAssigned}'`),
+  denied('caller_a', 'cannot move an assigned centre out of the hub', `update public.b2b_partners set district = 'Rajshahi' where id = '${partnerPinned}'`),
+  rows('caller_a', 'can move an assigned centre within the hub', `update public.b2b_partners set district = 'Feni' where id = '${partnerPinned}'`, 1),
   rows('caller_a', 'cannot update another caller centre', `update public.b2b_partners set status = 'follow_up' where id = '${partnerOther}'`, 0),
   rows('caller_a', 'cannot update an unassigned centre outside the hub', `update public.b2b_partners set status = 'follow_up' where id = '${partnerFar}'`, 0),
   rows('caller_a', 'claims an unassigned centre in the hub', `update public.b2b_partners set assigned_to_user_id = '${profileCallerA}', assigned_caller_pin = '9001' where id = '${partnerFree}'`, 1),
+  rows('caller_a', 'claims an unassigned centre by pin only', `update public.b2b_partners set assigned_caller_pin = '9001' where id = '${partnerClaimPin}'`, 1),
   denied('caller_a', 'cannot insert a centre', `insert into public.b2b_partners (id, name, district, phone, tenant_id) values ('rls-a-caller-new', 'X', 'Cumilla', '+8801700000094', '${A}')`),
   rows('caller_a', 'cannot delete a centre', `delete from public.b2b_partners where id = '${partnerFree}'`, 0),
 
@@ -693,6 +744,8 @@ const callerA = block('caller_a', [
   rows('caller_a', 'updates own legacy centre outside the hub', `update public.b2b_centers set status = 'FollowUp' where id = '${partnerAssignedFar}'`, 1),
   rows('caller_a', 'updates a pin-assigned legacy centre', `update public.b2b_centers set status = 'FollowUp' where id = '${partnerPinned}'`, 1),
   rows('caller_a', 'cannot update another caller legacy centre', `update public.b2b_centers set status = 'FollowUp' where id = '${partnerOther}'`, 0),
+  denied('caller_a', 'cannot write another caller pin on a legacy centre', `update public.b2b_centers set employee = '9002' where id = '${partnerAssigned}'`),
+  denied('caller_a', 'cannot move a legacy centre out of the hub', `update public.b2b_centers set district = 'Rajshahi' where id = '${partnerPinned}'`),
 
   count('caller_a', 'reads own call log only', 'select count(*) from public.b2b_call_logs', 1),
   rows('caller_a', 'writes an own call log', `insert into public.b2b_call_logs (id, partner_id, user_id, status, notes, tenant_id) values ('11111111-0000-0000-0000-0000000000a7', '${partnerAssigned}', '${profileCallerA}', 'cold', 'caller log', '${A}')`, 1),
@@ -734,11 +787,31 @@ const callerA = block('caller_a', [
 ]);
 
 // ---------------------------------------------------------------------------
+// Caller A2: same hub, but caller A's work is untouchable.
+// ---------------------------------------------------------------------------
+const callerA2 = block('caller_a2', [
+  count('caller_a2', 'reads own membership only', 'select count(*) from public.memberships', 1),
+  count('caller_a2', 'reads own profile only', 'select count(*) from public.users', 1),
+  count('caller_a2', 'reads five centres in the hub', 'select count(*) from public.b2b_partners', 5),
+  count('caller_a2', 'cannot read the tenant B centre', `select count(*) from public.b2b_partners where tenant_id = '${B}'`, 0),
+  rows('caller_a2', 'updates own assigned centre', `update public.b2b_partners set status = 'follow_up' where id = '${partnerOther}'`, 1),
+  rows('caller_a2', 'cannot update the centre caller A claimed by profile', `update public.b2b_partners set status = 'follow_up' where id = '${partnerFree}'`, 0),
+  rows('caller_a2', 'cannot update the centre caller A claimed by pin', `update public.b2b_partners set status = 'follow_up' where id = '${partnerClaimPin}'`, 0),
+  rows('caller_a2', 'cannot steal the pin-claimed centre', `update public.b2b_partners set assigned_caller_pin = '9002' where id = '${partnerClaimPin}'`, 0),
+  rows('caller_a2', 'cannot take the pin-claimed centre by user id', `update public.b2b_partners set assigned_to_user_id = '${profileCallerA2}', assigned_caller_pin = '9002' where id = '${partnerClaimPin}'`, 0),
+  rows('caller_a2', 'cannot write another caller pin on a hub centre', `update public.b2b_partners set assigned_caller_pin = '9002' where id = '${partnerPinned}'`, 0),
+  denied('caller_a2', 'cannot hand own centre to another caller', `update public.b2b_partners set assigned_to_user_id = '${profileCallerA}' where id = '${partnerOther}'`),
+  denied('caller_a2', 'cannot move own centre out of the hub', `update public.b2b_partners set district = 'Rajshahi' where id = '${partnerOther}'`),
+  denied('caller_a2', 'cannot read schema_migrations', 'select count(*) from public.schema_migrations'),
+]);
+
+// ---------------------------------------------------------------------------
 // Assemble and run the transaction.
 // ---------------------------------------------------------------------------
 const migration = readFileSync(migrationPath, 'utf8');
 const sql = [
   'begin;',
+  "set local lock_timeout = '5s';",
   migration,
   fixtures,
   scaffolding,
@@ -755,13 +828,16 @@ const sql = [
   adminA,
   asIdentity(claimsFor(authCallerA, A, 'caller', 'CALLER_1')) + 'set local role authenticated;',
   callerA,
+  asIdentity(claimsFor(authCallerA2, A, 'caller', 'CALLER_1')) + 'set local role authenticated;',
+  callerA2,
   'reset role;',
   'select seq, identity, assertion, ok, detail from pg_temp.rls_results order by seq;',
   'rollback;',
 ].join('\n\n');
 
 console.log(`RLS harness: ${path.relative(root, migrationPath)}`);
-console.log(`Project:    ${ref}`);
+console.log(`Project:    ${ref}${ref === PRODUCTION_REF ? ' (production, --allow-production)' : ''}`);
+console.log('Lock window: ACCESS EXCLUSIVE on every public table until rollback (lock_timeout 5s).');
 console.log('Applying inside begin … rollback; nothing is persisted.\n');
 
 let response;
