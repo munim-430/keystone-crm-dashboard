@@ -10,7 +10,8 @@ import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
 const DESKTOP = '(min-width: 769px)';
-const OWNER = { name: 'Hasibul Munim', role: 'Owner', initial: 'H' };
+export interface ShellUser { name: string; role: string; initial: string }
+const OWNER: ShellUser = { name: 'Hasibul Munim', role: 'Owner', initial: 'H' };
 
 const CENTER_LINKS: Array<{ status: Status | null; text: string }> = [
   { status: null, text: 'All centers' },
@@ -41,10 +42,11 @@ function useMediaQuery(query: string): boolean {
 interface ShellProps {
   breadcrumb: string[];
   onSignOut: () => void;
+  user?: ShellUser;
   children: ReactNode;
 }
 
-export function Shell({ breadcrumb, onSignOut, children }: ShellProps) {
+export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellProps) {
   const desktop = useMediaQuery(DESKTOP);
   const [rail, setRail] = useState(() => {
     try { return localStorage.getItem(RAIL_KEY) === '1'; } catch { return false; }
@@ -78,8 +80,8 @@ export function Shell({ breadcrumb, onSignOut, children }: ShellProps) {
 
   return (
     <>
-      <Sidebar open={drawer && !desktop} rail={railOn} onSignOut={onSignOut} />
-      <Topbar breadcrumb={breadcrumb} rail={railOn} drawer={drawer && !desktop} onToggle={onToggle} onSignOut={onSignOut} />
+      <Sidebar open={drawer && !desktop} rail={railOn} onSignOut={onSignOut} user={user} />
+      <Topbar breadcrumb={breadcrumb} rail={railOn} drawer={drawer && !desktop} onToggle={onToggle} onSignOut={onSignOut} user={user} />
       <div className="sidebar-backdrop" hidden={!(drawer && !desktop)} onClick={() => setDrawer(false)} />
       <main className="main">
         {children}
@@ -95,7 +97,7 @@ export function Shell({ breadcrumb, onSignOut, children }: ShellProps) {
   );
 }
 
-function Sidebar({ open, rail, onSignOut }: { open: boolean; rail: boolean; onSignOut: () => void }) {
+function Sidebar({ open, rail, onSignOut, user }: { open: boolean; rail: boolean; onSignOut: () => void; user: ShellUser }) {
   const { snapshot } = useData();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -168,10 +170,10 @@ function Sidebar({ open, rail, onSignOut }: { open: boolean; rail: boolean; onSi
       </nav>
       <div className="sidebar-footer">
         <div className="sidebar-user">
-          <div className="avatar">{OWNER.initial}<span className="online" /></div>
+          <div className="avatar">{user.initial}<span className="online" /></div>
           <div className="sidebar-user-info">
-            <div className="name">{OWNER.name}</div>
-            <div className="role">{OWNER.role}</div>
+            <div className="name">{user.name}</div>
+            <div className="role">{user.role}</div>
           </div>
           <button className="more-btn" type="button" aria-label="More options" onClick={(event) => setUserMenu(userMenu ? null : event.currentTarget)}>
             <Dots width={14} height={14} />
@@ -214,9 +216,10 @@ interface TopbarProps {
   drawer: boolean;
   onToggle: () => void;
   onSignOut: () => void;
+  user: ShellUser;
 }
 
-function Topbar({ breadcrumb, rail, drawer, onToggle, onSignOut }: TopbarProps) {
+function Topbar({ breadcrumb, rail, drawer, onToggle, onSignOut, user }: TopbarProps) {
   const theme = useTheme();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -331,7 +334,7 @@ function Topbar({ breadcrumb, rail, drawer, onToggle, onSignOut }: TopbarProps) 
               aria-expanded={Boolean(avatar)}
               onClick={(event) => setAvatar(avatar ? null : event.currentTarget)}
             >
-              {OWNER.initial}
+              {user.initial}
             </button>
           </div>
         </div>

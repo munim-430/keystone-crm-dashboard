@@ -1,13 +1,20 @@
 import { createClient } from '@supabase/supabase-js';
 import { normalizeCenter } from './data';
+import { SUPABASE_AUTH } from './authMode';
 import type { Snapshot } from './types';
 
 // Publishable (browser-safe) key: Supabase issues it to be shipped in client code.
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://myuvhvmdftaxvdhrwwmu.supabase.co';
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_JxGaanhRLZCmGhUskHs4LQ_SI1y7aNy';
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: false, autoRefreshToken: false },
+// Exported so the account layer signs in on the same client the queries use;
+// once a session exists every request carries the user's JWT.
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: {
+    persistSession: SUPABASE_AUTH,
+    autoRefreshToken: SUPABASE_AUTH,
+    detectSessionInUrl: SUPABASE_AUTH,
+  },
 });
 
 const PAGE = 1000;

@@ -28,3 +28,63 @@ export async function logout(): Promise<void> {
     .then((res) => res.text())
     .catch(() => undefined);
 }
+
+import { supabase } from './supabase';
+
+export type AccountRole = 'owner' | 'admin' | 'caller' | 'viewer';
+
+export interface SessionContext {
+  userId: string;
+  email: string;
+  profileId: string;
+  name: string;
+  tenantId: string;
+  role: AccountRole;
+}
+
+// One place resolves the account, its profile and its membership role.
+export async function loadSessionContext(): Promise<SessionContext | null> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const authUser = sessionData.session?.user;
+  if (!authUser) return null;
+
+  const { data: profile, error } = await supabase
+    .from('users')
+    .select('id,name,auth_user_id,tenant_id')
+    .eq('auth_user_id', authUser.id)
+    .maybeSingle();
+  if (error || !profile) return null;
+
+  const { data: membership } = await supabase
+    .from('memberships')
+    .select('role,status')
+    .eq('user_id', profile.id)
+    .eq('tenant_id', profile.tenant_id)
+    .maybeSingle();
+  if (!membership || membership.status === 'disabled') return null;
+
+  return {
+    userId: authUser.id,
+    email: authUser.email ?? '',
+    profileId: profile.id,
+    name: profile.name,
+    tenantId: profile.tenant_id,
+    role: membership.role as AccountRole,
+  };
+}
+
+export async function signInWithAccount(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) {
+    return {
+      ok: false,
+      error: /invalid/i.test(error.message) ? 'Wrong email or password.' : error.message,
+    };
+  }
+  return { ok: true };
+}
+
+export async function signOutAccount(): Promise<void> {
+  await supabase.auth.signOut();
+  await logout();
+}

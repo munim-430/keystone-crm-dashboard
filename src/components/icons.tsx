@@ -31,6 +31,7 @@ export const Refresh = icon('0 0 16 16', 1.5, <path d="M13.500 8a5.500 5.500 0 1
 export const Plus = icon('0 0 16 16', 1.5, <path d="M4 8h8M8 4v8" />);
 export const Minus = icon('0 0 14 14', 1.5, <path d="M3 7h8" />);
 export const Dots = icon('0 0 16 16', 0, <><circle cx="8" cy="3" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="13" r="1.2" fill="currentColor" /></>);
+export const Mail = icon('0 0 16 16', 1.5, <><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M2 5l6 4 6-4" /></>);
 export const Lock = icon('0 0 16 16', 1.5, <><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5 7V5a3 3 0 016 0v2" /></>);
 export const Close = icon('0 0 16 16', 1.5, <path d="M4 4l8 8M12 4l-8 8" />);
 export const Check = icon('0 0 16 16', 1.5, <path d="M3 8l3 3 7-7" />);

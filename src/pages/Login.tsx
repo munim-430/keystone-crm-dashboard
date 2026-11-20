@@ -1,12 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Glass } from '../components/Glass';
-import { Lock } from '../components/icons';
-import { login } from '../lib/auth';
+import { Lock, Mail } from '../components/icons';
+import { login, signInWithAccount } from '../lib/auth';
+import { SUPABASE_AUTH } from '../lib/authMode';
 
 export function Login({ onSuccess }: { onSuccess: () => void }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const [params] = useSearchParams();
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -16,12 +18,15 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
     if (busy || !password) return;
     setBusy(true);
     setError(null);
-    const result = await login(password);
+    const result = SUPABASE_AUTH ? await signInWithAccount(email, password) : await login(password);
     setBusy(false);
     if (result.ok) {
-      const next = params.get('next');
-      if (next && next.startsWith('/') && !next.startsWith('//')) window.location.assign(next);
-      else onSuccess();
+      if (SUPABASE_AUTH) onSuccess();
+      else {
+        const next = params.get('next');
+        if (next && next.startsWith('/') && !next.startsWith('//')) window.location.assign(next);
+        else onSuccess();
+      }
     } else {
       setError(result.error ?? 'Sign-in failed.');
       setPassword('');
@@ -44,6 +49,25 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
           <div className="auth-subtitle">Sign in to continue to your dashboard.</div>
 
           <form onSubmit={onSubmit}>
+            {SUPABASE_AUTH ? (
+              <div className="form-group">
+                <label className="form-label" htmlFor="email">Email</label>
+                <div className="input-group">
+                  <Mail className="input-icon" />
+                  <input
+                    type="email"
+                    id="email"
+                    className="form-control"
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    autoFocus
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </div>
+              </div>
+            ) : null}
             <div className="form-group">
               <label className="form-label" htmlFor="password">Password</label>
               <div className="input-group">
@@ -54,7 +78,7 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
                   className="form-control"
                   placeholder="••••••"
                   autoComplete="current-password"
-                  autoFocus
+                  autoFocus={!SUPABASE_AUTH}
                   required
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
