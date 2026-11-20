@@ -128,10 +128,11 @@ page HTML contains no tenant data, and its data calls must carry the JWT.
 | `ks_candidate_files` | none | all in tenant | all in tenant | select tenant | select tenant |
 | `ks_outreach_messages` | none | all in tenant | all in tenant | select/insert tenant | select tenant |
 | `ks_pipelines`, `ks_pipeline_cards` | none | all in tenant | all in tenant | select tenant | select tenant |
-| `ks_documents` | none | all in tenant | all in tenant | select tenant | select tenant |
+| `ks_documents` | none | all in tenant | all in tenant | select tenant; insert/delete own non-sample | select tenant |
 | `audit_events` (14) | none | select tenant | select tenant | none | none |
 | `schema_migrations` | none | none | none | none | none |
 
+- Ticket 13 extends the caller cell for `ks_documents`: a caller may upload and delete documents they uploaded, never sample rows. The policy is tenant-scoped and uploader-scoped.
 - "All in tenant" always carries `tenant_id = claim tenant_id`. The policy never
   exists without that predicate.
 - Caller updates to a centre require the caller's profile id
