@@ -7,6 +7,14 @@ data from the existing Supabase project, and sits behind a password.
 This is a working prototype. It is separate from the caller app in
 `keystone-2026/crm` and does not change it or the database.
 
+## Status
+
+This is a working prototype, not a production-ready product. It is safe to show,
+not safe to hold client data: the database policies are still open and the shared
+password is not a real account system. The hardening plan is in
+`docs/specs/2026-11-20-production-hardening.md`, with the ticket list under
+`.scratch/production-hardening/issues/`.
+
 ## What it shows
 
 **The dashboard** — sign in, dashboard and centers table.
