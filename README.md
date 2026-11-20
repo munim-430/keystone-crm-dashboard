@@ -99,7 +99,7 @@ npm run test:rls
 
 The harness applies the migration inside `begin … rollback` through the
 Management API, runs the matrix as anonymous, owner A, owner B, caller A, admin
-A and viewer A, and exits non-zero on the first regression. It seeds two
+A and viewer A, and exits non-zero if any assertion fails. It seeds two
 disposable tenants; nothing is persisted.
 
 Claim names: `tenant_id`, `member_role`, `hub`. The top-level JWT `role` claim
