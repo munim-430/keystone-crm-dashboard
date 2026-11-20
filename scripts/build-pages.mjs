@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vendor = path.join(root, 'vendor/gentelella');
@@ -71,7 +71,12 @@ const LIVE_STEMS = new Set([
   'chartjs', 'echarts', 'other_charts', 'map',
 ]);
 
-function writeDirectoryPage() {
+async function writeDirectoryPage() {
+  const { renderShell } = await import(pathToFileURL(path.join(vendor, 'src/v4/shell-render.js')).href);
+  const assets = readdirSync(path.join(out, 'assets'));
+  const css = assets.find((f) => /^main-v4-.*\.css$/.test(f)) || assets.find((f) => f.endsWith('.css'));
+  const js = readdirSync(path.join(out, 'js')).find((f) => /^main-v4-.*\.js$/.test(f));
+  const shell = renderShell({ activeKey: 'pages', breadcrumb: ['Home', 'Admin pages'] });
   const groups = PAGES.map(([group, items]) => {
     const links = items.map(([stem, label]) => {
       const badge = LIVE_STEMS.has(stem)
@@ -90,6 +95,7 @@ function writeDirectoryPage() {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <title>Admin pages | Keystone CRM</title>
+<link rel="stylesheet" href="/pages/assets/${css}">
 <link rel="stylesheet" href="/pages/keystone-pages.css">
 <script>(function(){try{var t=localStorage.getItem('theme');var d=window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.setAttribute('data-theme',t||(d?'dark':'light'));}catch(e){}})();</script>
 <script src="/pages/keystone-guard.js"></script>
@@ -104,8 +110,7 @@ function writeDirectoryPage() {
     --body-bg: #0f1623; --bg-surface: #1a2332; --border-color: rgba(255,255,255,.08);
     --text: #e6ebf2; --text-muted: #8a93a3; --yellow-lt: rgba(245,159,0,.16); --green-lt: rgba(47,179,68,.16);
   }
-  body { background: var(--body-bg); color: var(--text); font-family: var(--font); margin: 0; }
-  .dir-wrap { max-width: 1080px; margin: 0 auto; padding: 32px 24px 64px; }
+  .dir-wrap { max-width: 1080px; margin: 0 auto; padding: 24px; }
   .dir-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
   .dir-brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; color: var(--text); }
   .dir-brand span { width: 32px; height: 32px; border-radius: 7px; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
@@ -121,7 +126,11 @@ function writeDirectoryPage() {
   .dir-live { font-size: 9.5px; font-weight: 600; color: var(--green); background: var(--green-lt); border-radius: 999px; padding: 2px 6px; }
 </style>
 </head>
-<body>
+<body data-shell="admin" data-page="directory" data-breadcrumb="Home > Admin pages">
+${shell.sidebar}
+${shell.topbar}
+<main id="main-content" tabindex="-1" class="main">
+<div class="page-wrapper">
 <div class="dir-wrap">
   <div class="dir-head">
     <div class="dir-brand"><span>K</span> Keystone CRM — admin pages</div>
@@ -130,6 +139,12 @@ function writeDirectoryPage() {
   <p class="dir-lede">All 58 Gentelella pages: the ${PAGES.reduce((n, [, items]) => n + items.length, 0)} below plus the CRM dashboard. <strong>Live</strong> pages read Keystone records; <strong>Placeholder data</strong> pages read seeded <code>ks_*</code> rows that you can delete; <strong>Static</strong> pages hold no data.</p>
   ${groups}
 </div>
+</div>
+${shell.footer}
+</main>
+<script type="module" src="/pages/js/${js}"></script>
+<script src="/pages/keystone-shell.js"></script>
+<script src="/pages/keystone-data.js"></script>
 </body>
 </html>`;
   writeFileSync(path.join(out, 'index.html'), html);
@@ -178,7 +193,7 @@ run();
 mkdirSync(out, { recursive: true });
 cpSync(built, out, { recursive: true });
 rmSync(path.join(out, 'stats.html'), { force: true });
-writeDirectoryPage();
+await writeDirectoryPage();
 
 // Keystone overlay files and self-hosted fonts (Gentelella's pages otherwise
 // fetch Inter from Google Fonts).

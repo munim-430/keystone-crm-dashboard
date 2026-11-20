@@ -253,3 +253,10 @@ select.form-control.dt-district { width: 190px; height: 32px; font-size: 13px; }
 .auth-glass .form-control { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); }
 .auth-glass .form-control::placeholder { color: rgba(255, 255, 255, 0.4); }
 .auth-glass .auth-subtitle, .auth-glass .auth-footer { color: rgba(230, 235, 242, 0.72); }
+
+// Gentelella hides the notification and message buttons on phones. The dashboard
+// now uses them for real alerts, so keep them; the search box is already hidden
+// there, which leaves room for the extra icons.
+@media (max-width: 768px) {
+  .topbar .tb-notifications { display: inline-flex !important; }
+}

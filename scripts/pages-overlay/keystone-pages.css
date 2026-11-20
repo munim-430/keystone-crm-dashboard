@@ -117,3 +117,9 @@ html[data-ks-loading='1'] .page-wrapper { visibility: hidden; }
 .ks-tile { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .ks-tile-icon { width: 36px; height: 36px; border-radius: 8px; background: var(--primary-lt); color: var(--primary); display: flex; align-items: center; justify-content: center; }
 .ks-tile-icon svg { width: 18px; height: 18px; }
+
+/* The template hides these on phones; they open Keystone's real panels now. */
+@media (max-width: 768px) {
+  .topbar .tb-notifications,
+  .topbar .tb-messages { display: inline-flex !important; }
+}
