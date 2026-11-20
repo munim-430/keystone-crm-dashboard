@@ -185,8 +185,18 @@ export function Messages() {
   useEffect(() => { void load(); }, [load]);
 
   const centres = snapshot?.centers ?? [];
-  const conversations = useMemo(() => conversationsFrom(data?.messages ?? []), [data]);
   const centreById = useMemo(() => new Map(centres.map((centre) => [centre.id, centre])), [centres]);
+  // The live centre record is the identity; the message row keeps a snapshot of
+  // the name it was logged against. Prefer the record so the log, the thread
+  // and the composer agree after a rename.
+  const conversations = useMemo(
+    () =>
+      conversationsFrom(data?.messages ?? []).map((conversation) => {
+        const centre = centreById.get(conversation.centerId);
+        return centre?.name ? { ...conversation, centerName: centre.name } : conversation;
+      }),
+    [data, centreById],
+  );
   const active = useMemo<Conversation | null>(() => {
     if (!threadKey) return null;
     const existing = conversations.find((conversation) => conversation.threadKey === threadKey);
