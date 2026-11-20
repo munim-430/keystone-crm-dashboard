@@ -25,7 +25,11 @@ read or download tenant A's files, even with a direct URL.
   client input. Owner and admin remain tenant-wide, including sample rows.
   Existing rows keep `uploaded_by_user_id` null, so a caller cannot delete them;
   staff can. Sample rows are never deletable by a caller.
-- **Storage object policies keep the role split.** Select is any tenant member;
-  insert/delete are owner, admin and caller over the tenant prefix. The
-  uploader-scoped rule above governs the metadata row.
+- **Storage object policies keep the role split for reads and writes, and scope
+  a caller's delete to the object they uploaded.** Select is any tenant member;
+  insert is owner, admin and caller over the tenant prefix (the Storage API sets
+  `owner_id` on upload); delete is owner/admin tenant-wide, or a caller over an
+  object whose `owner_id` is their own auth uid. Together with the
+  `uploaded_by_user_id` rule above, a caller can delete only their own document
+  record and its object.
 

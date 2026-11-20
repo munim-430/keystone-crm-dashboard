@@ -14,7 +14,8 @@
 --
 -- `public.ks_documents.url` stores that object path, never a public or signed
 -- URL. Download goes through the authenticated storage client, which applies
--- these policies on every request.
+-- these policies on every request. A caller may delete only their own metadata
+-- row and their own stored object; owner and admin are tenant-wide.
 --
 -- Depends on the claim helpers in 20261120_03_rls_enforcement.sql; apply in
 -- name order. Not applied by this branch, and no bucket exists until this file
@@ -135,8 +136,11 @@ with check (
   and (select public.current_member_role()) in ('owner', 'admin', 'caller')
 );
 
--- Delete: the same three roles over the same prefix. A viewer's delete matches
--- no row and removes nothing.
+-- Delete: owner and admin may delete any object in the tenant. A caller may
+-- delete only an object the Storage API recorded as theirs. `owner_id` is the
+-- current owner column on storage.objects (the uuid `owner` column is marked
+-- deprecated on this project); the Storage API sets it from the uploader's
+-- auth uid. A viewer's delete matches no row and removes nothing.
 drop policy if exists ks_documents_delete_editor on storage.objects;
 create policy ks_documents_delete_editor on storage.objects
 for delete to authenticated
@@ -144,7 +148,13 @@ using (
   bucket_id = 'documents'
   and (storage.foldername(name))[1] = 'tenant'
   and (storage.foldername(name))[2] = (select public.current_tenant_id()::text)
-  and (select public.current_member_role()) in ('owner', 'admin', 'caller')
+  and (
+    (select public.current_member_role()) in ('owner', 'admin')
+    or (
+      (select public.current_member_role()) = 'caller'
+      and owner_id = (select auth.uid()::text)
+    )
+  )
 );
 
 -- There is deliberately no update policy: the application never overwrites an

@@ -139,9 +139,11 @@ Ticket 13 makes a caller an uploader and deleter, so the migration adds the two
 caller write policies on `ks_documents` that the ticket 05 matrix did not have.
 A caller may delete only a row whose `uploaded_by_user_id` is their own profile;
 that column is set by a before-insert trigger from
-`public.current_profile_id()`, never by the browser. Owner and admin remain
-tenant-wide, sample rows stay undeletable by a caller, and legacy rows with a
-null uploader stay with staff.
+`public.current_profile_id()`, never by the browser. The storage delete policy
+matches: a caller may remove only an object whose `owner_id` is their auth uid,
+while owner and admin delete any object in the tenant. Select stays tenant-wide
+for every member. Owner and admin remain tenant-wide, sample rows stay
+undeletable by a caller, and legacy rows with a null uploader stay with staff.
 
 Prove the policy set without persisting it:
 

@@ -85,6 +85,7 @@ const ownerRead = `tenant/${A}/f0000000-0000-4000-8000-000000000001-owner-read.p
 const ownerDelete = `tenant/${A}/f0000000-0000-4000-8000-000000000002-owner-delete.pdf`;
 const adminDoc = `tenant/${A}/f0000000-0000-4000-8000-000000000003-admin.png`;
 const callerDoc = `tenant/${A}/f0000000-0000-4000-8000-000000000004-caller.png`;
+const callerSecond = `tenant/${A}/f0000000-0000-4000-8000-00000000000b-caller-second.png`;
 const bDoc = `tenant/${B}/f0000000-0000-4000-8000-000000000005-owner-b.pdf`;
 const crossTenant = `tenant/${B}/f0000000-0000-4000-8000-000000000006-cross.pdf`;
 const noPrefix = 'f0000000-0000-4000-8000-000000000007-no-prefix.pdf';
@@ -211,6 +212,36 @@ const structural = block('structure', [
        and policyname = 'ks_documents_delete_editor'
        and cmd = 'DELETE'
        and qual like '%current_tenant_id%' and qual like '%current_member_role%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'caller delete also requires the object owner (owner_id = auth.uid())',
+    `select count(*) from pg_policies
+     where schemaname = 'storage' and tablename = 'objects'
+       and policyname = 'ks_documents_delete_editor'
+       and cmd = 'DELETE'
+       and qual like '%owner_id%' and qual like '%auth.uid%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'select stays tenant-scoped for every member, with no owner predicate',
+    `select count(*) from pg_policies
+     where schemaname = 'storage' and tablename = 'objects'
+       and policyname = 'ks_documents_select_member'
+       and cmd = 'SELECT'
+       and qual like '%current_tenant_id%' and qual not like '%owner_id%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'insert stays tenant/role-scoped and does not require an owner',
+    `select count(*) from pg_policies
+     where schemaname = 'storage' and tablename = 'objects'
+       and policyname = 'ks_documents_insert_editor'
+       and cmd = 'INSERT'
+       and with_check like '%current_tenant_id%' and with_check not like '%owner_id%'`,
     1,
   ),
   count(
@@ -352,20 +383,26 @@ const ownerA = block('owner_a', [
   rows(
     'owner_a',
     'inserts an object under its own tenant prefix',
-    `insert into storage.objects (bucket_id, name) values ('documents', ${lit(ownerRead)})`,
+    `insert into storage.objects (bucket_id, name, owner_id) values ('documents', ${lit(ownerRead)}, ${lit(authOwnerA)})`,
+    1,
+  ),
+  rows(
+    'owner_a',
+    'inserts an object with no recorded owner',
+    `insert into storage.objects (bucket_id, name) values ('documents', ${lit(`tenant/${A}/f0000000-0000-4000-8000-00000000000c-unowned.pdf`)})`,
     1,
   ),
   rows(
     'owner_a',
     'inserts a second object to delete',
-    `insert into storage.objects (bucket_id, name) values ('documents', ${lit(ownerDelete)})`,
+    `insert into storage.objects (bucket_id, name, owner_id) values ('documents', ${lit(ownerDelete)}, ${lit(authOwnerA)})`,
     1,
   ),
   count(
     'owner_a',
-    'selects both objects in its own prefix',
+    'selects its objects in its own prefix',
     `select count(*) from storage.objects where bucket_id = 'documents' and name like ${lit(`tenant/${A}/%`)}`,
-    2,
+    3,
   ),
   count(
     'owner_a',
@@ -391,9 +428,9 @@ const ownerA = block('owner_a', [
   ),
   count(
     'owner_a',
-    'one object remains in its prefix',
+    'two objects remain in its prefix',
     `select count(*) from storage.objects where bucket_id = 'documents' and name like ${lit(`tenant/${A}/%`)}`,
-    1,
+    2,
   ),
   rows(
     'owner_a',
@@ -436,7 +473,7 @@ const adminA = block('admin_a', [
   rows(
     'admin_a',
     'inserts an object under the tenant prefix',
-    `insert into storage.objects (bucket_id, name) values ('documents', ${lit(adminDoc)})`,
+    `insert into storage.objects (bucket_id, name, owner_id) values ('documents', ${lit(adminDoc)}, ${lit(authAdminA)})`,
     1,
   ),
   rows(
@@ -462,14 +499,22 @@ const callerAUpload = block('caller_a', [
   rows(
     'caller_a',
     'inserts an object under the tenant prefix',
-    `insert into storage.objects (bucket_id, name) values ('documents', ${lit(callerDoc)})`,
+    `insert into storage.objects (bucket_id, name, owner_id)
+     values ('documents', ${lit(callerDoc)}, ${lit(authCallerA)})`,
+    1,
+  ),
+  rows(
+    'caller_a',
+    'inserts a second object to delete',
+    `insert into storage.objects (bucket_id, name, owner_id)
+     values ('documents', ${lit(callerSecond)}, ${lit(authCallerA)})`,
     1,
   ),
   count(
     'caller_a',
     'selects every object in the tenant prefix',
     `select count(*) from storage.objects where bucket_id = 'documents' and name like ${lit(`tenant/${A}/%`)}`,
-    3,
+    5,
   ),
   rows(
     'caller_a',
@@ -524,6 +569,32 @@ const callerAUpload = block('caller_a', [
 const callerB = block('caller_b', [
   count(
     'caller_b',
+    'selects every object in the tenant prefix',
+    `select count(*) from storage.objects where bucket_id = 'documents' and name like ${lit(`tenant/${A}/%`)}`,
+    5,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete caller A\'s object',
+    `delete from storage.objects where bucket_id = 'documents' and name = ${lit(callerDoc)}`,
+    0,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete caller A\'s second object',
+    `delete from storage.objects where bucket_id = 'documents' and name = ${lit(callerSecond)}`,
+    0,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete an object with no recorded owner',
+    `delete from storage.objects
+     where bucket_id = 'documents'
+       and name = ${lit(`tenant/${A}/f0000000-0000-4000-8000-00000000000c-unowned.pdf`)}`,
+    0,
+  ),
+  count(
+    'caller_b',
     'sees the tenant metadata rows',
     `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
     8,
@@ -558,6 +629,24 @@ const callerB = block('caller_b', [
 // Caller A again: can delete its own non-sample rows, not a sample row.
 // ---------------------------------------------------------------------------
 const callerADelete = block('caller_a', [
+  rows(
+    'caller_a',
+    'deletes its own object',
+    `delete from storage.objects where bucket_id = 'documents' and name = ${lit(callerSecond)}`,
+    1,
+  ),
+  count(
+    'caller_a',
+    'four objects remain in the tenant prefix',
+    `select count(*) from storage.objects where bucket_id = 'documents' and name like ${lit(`tenant/${A}/%`)}`,
+    4,
+  ),
+  rows(
+    'caller_a',
+    'cannot delete an object owned by another member',
+    `delete from storage.objects where bucket_id = 'documents' and name = ${lit(ownerRead)}`,
+    0,
+  ),
   rows(
     'caller_a',
     'deletes its own document',
@@ -613,6 +702,18 @@ const callerADelete = block('caller_a', [
 // upload and a sample row.
 // ---------------------------------------------------------------------------
 const ownerALate = block('owner_a', [
+  rows(
+    'owner_a',
+    'deletes an object uploaded by a caller',
+    `delete from storage.objects where bucket_id = 'documents' and name = ${lit(callerDoc)}`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'three objects remain in the tenant prefix',
+    `select count(*) from storage.objects where bucket_id = 'documents' and name like ${lit(`tenant/${A}/%`)}`,
+    3,
+  ),
   rows(
     'owner_a',
     'deletes a document uploaded by a caller',
@@ -688,7 +789,7 @@ const ownerB = block('owner_b', [
   rows(
     'owner_b',
     'inserts an object under its own prefix',
-    `insert into storage.objects (bucket_id, name) values ('documents', ${lit(bDoc)})`,
+    `insert into storage.objects (bucket_id, name, owner_id) values ('documents', ${lit(bDoc)}, ${lit(authOwnerB)})`,
     1,
   ),
   count(
@@ -876,7 +977,7 @@ console.log(`${results.length} assertions, ${failed.length} failed.`);
 // Prove the rollback from a fresh transaction: no fixture row, policy,
 // constraint or stored object may remain, and the bucket must be back to its
 // pre-run state.
-const objectNames = [ownerRead, ownerDelete, adminDoc, callerDoc, bDoc, crossTenant, noPrefix];
+const objectNames = [ownerRead, ownerDelete, adminDoc, callerDoc, callerSecond, bDoc, crossTenant, noPrefix];
 let after;
 try {
   after = await runQuery(
