@@ -243,7 +243,8 @@ export function validateDocumentUpload(draft: DocumentUploadDraft): Validated<Va
 }
 
 // Every insert names the active tenant explicitly, stores the object path and
-// marks the row real. is_placeholder belongs to the seeded samples and is never
+// marks the row real. The uploader column is trigger-owned, so this payload
+// never includes it; is_placeholder belongs to the seeded samples and is never
 // set from a form.
 export function documentInsertPayload(
   value: ValidDocumentUpload,

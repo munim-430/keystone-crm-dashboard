@@ -234,6 +234,7 @@ describe('documentInsertPayload', () => {
       'tenant_id',
       'url',
     ]);
+    expect(payload).not.toHaveProperty('uploaded_by_user_id');
   });
 
   it('attaches a centre document with no candidate id', () => {

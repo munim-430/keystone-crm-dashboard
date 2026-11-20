@@ -69,12 +69,14 @@ const authOwnerA = 'eeeeeeee-0000-0000-0000-0000000000a1';
 const authAdminA = 'eeeeeeee-0000-0000-0000-0000000000a2';
 const authCallerA = 'eeeeeeee-0000-0000-0000-0000000000a3';
 const authViewerA = 'eeeeeeee-0000-0000-0000-0000000000a4';
+const authCallerB = 'eeeeeeee-0000-0000-0000-0000000000a5';
 const authOwnerB = 'eeeeeeee-0000-0000-0000-0000000000b1';
 
 const profileOwnerA = '77777777-0000-0000-0000-000000000001';
 const profileAdminA = '77777777-0000-0000-0000-000000000002';
 const profileCallerA = '77777777-0000-0000-0000-000000000003';
 const profileViewerA = '77777777-0000-0000-0000-000000000004';
+const profileCallerB = '77777777-0000-0000-0000-000000000005';
 const profileOwnerB = '88888888-0000-0000-0000-000000000001';
 
 // Object keys. The uuid in each name is fixed so the assertions can name the
@@ -95,6 +97,10 @@ const docPlaceholder = '99999999-0000-4000-8000-000000000004';
 const docForgedSample = '99999999-0000-4000-8000-000000000005';
 const docPublicUrl = '99999999-0000-4000-8000-000000000006';
 const docCrossTenant = '99999999-0000-4000-8000-000000000007';
+const docCallerSecond = '99999999-0000-4000-8000-000000000008';
+const docCallerForged = '99999999-0000-4000-8000-000000000009';
+const docPlaceholderOwner = '99999999-0000-4000-8000-00000000000a';
+const docLegacy = '99999999-0000-4000-8000-00000000000c';
 
 const fixtures = `
 insert into public.tenants (id, slug, name, settings) values
@@ -105,6 +111,7 @@ insert into public.users (id, name, role, hub, is_active, tenant_id, auth_user_i
   (${lit(profileOwnerA)}, 'Owner A', 'admin', 'ALL', true, ${lit(A)}, ${lit(authOwnerA)}, 'owner-a@storage.test'),
   (${lit(profileAdminA)}, 'Admin A', 'admin', 'ALL', true, ${lit(A)}, ${lit(authAdminA)}, 'admin-a@storage.test'),
   (${lit(profileCallerA)}, 'Caller A', 'telecaller', 'CALLER_1', true, ${lit(A)}, ${lit(authCallerA)}, 'caller-a@storage.test'),
+  (${lit(profileCallerB)}, 'Caller B', 'telecaller', 'CALLER_1', true, ${lit(A)}, ${lit(authCallerB)}, 'caller-b@storage.test'),
   (${lit(profileViewerA)}, 'Viewer A', 'counselor', 'ALL', true, ${lit(A)}, ${lit(authViewerA)}, 'viewer-a@storage.test'),
   (${lit(profileOwnerB)}, 'Owner B', 'admin', 'ALL', true, ${lit(B)}, ${lit(authOwnerB)}, 'owner-b@storage.test');
 
@@ -112,13 +119,21 @@ insert into public.memberships (tenant_id, user_id, role, status) values
   (${lit(A)}, ${lit(profileOwnerA)}, 'owner', 'active'),
   (${lit(A)}, ${lit(profileAdminA)}, 'admin', 'active'),
   (${lit(A)}, ${lit(profileCallerA)}, 'caller', 'active'),
+  (${lit(A)}, ${lit(profileCallerB)}, 'caller', 'active'),
   (${lit(A)}, ${lit(profileViewerA)}, 'viewer', 'active'),
   (${lit(B)}, ${lit(profileOwnerB)}, 'owner', 'active');
 
--- A sample row in tenant A. It has no stored object and must stay undeletable
--- by a caller, who may only touch real records.
+-- Two sample rows in tenant A. They have no stored object and must stay
+-- undeletable by a caller; an owner may delete one to prove staff are
+-- tenant-wide (including sample rows).
+insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder) values
+  (${lit(docPlaceholder)}, ${lit(A)}, 'Sample candidate document.pdf', 'Candidates', 'pdf', 1000, '', true),
+  (${lit(docPlaceholderOwner)}, ${lit(A)}, 'Sample employer contract.pdf', 'Employers', 'pdf', 2000, '', true);
+
+-- A real row written before uploader attribution existed. The null uploader
+-- must stay with staff: a caller cannot delete it.
 insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder)
-values (${lit(docPlaceholder)}, ${lit(A)}, 'Sample candidate document.pdf', 'Candidates', 'pdf', 1000, '', true);
+values (${lit(docLegacy)}, ${lit(A)}, 'Legacy record.pdf', 'General', 'pdf', 600, '', false);
 `;
 
 // ---------------------------------------------------------------------------
@@ -219,6 +234,8 @@ const structural = block('structure', [
      where schemaname = 'public' and tablename = 'ks_documents'
        and policyname = 'rls_ks_documents_insert_caller' and cmd = 'INSERT'
        and roles = array['authenticated']::name[]
+       and with_check like '%uploaded_by_user_id%'
+       and with_check like '%current_profile_id%'
        and with_check like '%is_placeholder%'`,
     1,
   ),
@@ -229,7 +246,82 @@ const structural = block('structure', [
      where schemaname = 'public' and tablename = 'ks_documents'
        and policyname = 'rls_ks_documents_delete_caller' and cmd = 'DELETE'
        and roles = array['authenticated']::name[]
+       and qual like '%uploaded_by_user_id%'
+       and qual like '%current_profile_id%'
        and qual like '%is_placeholder%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'the caller policies scope the delete to the uploader profile',
+    `select count(*) from pg_policies
+     where schemaname = 'public' and tablename = 'ks_documents'
+       and policyname in ('rls_ks_documents_insert_caller', 'rls_ks_documents_delete_caller')
+       and coalesce(qual, with_check) like '%current_profile_id%'`,
+    2,
+  ),
+  count(
+    'structure',
+    'the owner/admin policy is still tenant-wide and mentions no uploader',
+    `select count(*) from pg_policies
+     where schemaname = 'public' and tablename = 'ks_documents'
+       and policyname = 'rls_ks_documents_manage_staff' and cmd = 'ALL'
+       and roles = array['authenticated']::name[]
+       and qual not like '%uploaded_by_user_id%'
+       and with_check not like '%uploaded_by_user_id%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'the member select policy is unchanged',
+    `select count(*) from pg_policies
+     where schemaname = 'public' and tablename = 'ks_documents'
+       and policyname = 'rls_ks_documents_select_tenant' and cmd = 'SELECT'
+       and qual like '%current_tenant_id%' and qual not like '%uploaded_by_user_id%'`,
+    1,
+  ),
+  count(
+    'structure',
+    'uploaded_by_user_id is a nullable uuid',
+    `select count(*) from information_schema.columns
+     where table_schema = 'public' and table_name = 'ks_documents'
+       and column_name = 'uploaded_by_user_id' and udt_name = 'uuid' and is_nullable = 'YES'`,
+    1,
+  ),
+  count(
+    'structure',
+    'uploaded_by_user_id references the profile table and nulls on profile delete',
+    `select count(*) from pg_constraint c
+     join pg_class t on t.oid = c.conrelid
+     where c.contype = 'f' and t.relnamespace = 'public'::regnamespace and t.relname = 'ks_documents'
+       and c.confrelid = 'public.users'::regclass and c.confdeltype = 'n'
+       and c.conkey = array[(select attnum from pg_attribute
+                             where attrelid = t.oid and attname = 'uploaded_by_user_id')]`,
+    1,
+  ),
+  count(
+    'structure',
+    'the uploader index exists',
+    `select count(*) from pg_indexes
+     where schemaname = 'public' and tablename = 'ks_documents'
+       and indexname = 'ks_documents_uploaded_by_idx'`,
+    1,
+  ),
+  count(
+    'structure',
+    'the uploader trigger runs before insert',
+    `select count(*) from pg_trigger
+     where tgrelid = 'public.ks_documents'::regclass
+       and tgname = 'ks_documents_set_uploader' and not tgisinternal
+       and position('BEFORE INSERT' in pg_get_triggerdef(oid)) > 0`,
+    1,
+  ),
+  count(
+    'structure',
+    'the trigger calls the profile helper',
+    `select count(*) from pg_proc
+     where oid = 'public.set_document_uploader()'::regprocedure
+       and prosrc like '%current_profile_id%'`,
     1,
   ),
   count(
@@ -314,7 +406,7 @@ const ownerA = block('owner_a', [
     'owner_a',
     'selects the tenant metadata rows',
     `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
-    2,
+    4,
   ),
   error(
     'owner_a',
@@ -358,14 +450,15 @@ const adminA = block('admin_a', [
     'admin_a',
     'sees the tenant metadata rows',
     `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
-    3,
+    5,
   ),
 ]);
 
 // ---------------------------------------------------------------------------
-// Caller A: upload and delete, but not the sample row and not another tenant.
+// Caller A: upload. The row records A's profile, even when the request names
+// another uploader.
 // ---------------------------------------------------------------------------
-const callerA = block('caller_a', [
+const callerAUpload = block('caller_a', [
   rows(
     'caller_a',
     'inserts an object under the tenant prefix',
@@ -380,14 +473,94 @@ const callerA = block('caller_a', [
   ),
   rows(
     'caller_a',
-    'writes its metadata row',
+    'writes its first metadata row',
     `insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder)
      values (${lit(docCaller)}, ${lit(A)}, 'Caller image.png', 'Candidates', 'image', 3000, ${lit(callerDoc)}, false)`,
     1,
   ),
+  count(
+    'caller_a',
+    'the row records caller A as uploader',
+    `select count(*) from public.ks_documents
+     where id = ${lit(docCaller)} and uploaded_by_user_id = ${lit(profileCallerA)}`,
+    1,
+  ),
   rows(
     'caller_a',
-    'deletes its own metadata row',
+    'writes a second document for the owner to delete',
+    `insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder)
+     values (${lit(docCallerSecond)}, ${lit(A)}, 'Caller contract.pdf', 'Candidates', 'pdf', 4000, ${lit(callerDoc)}, false)`,
+    1,
+  ),
+  rows(
+    'caller_a',
+    'writes a document while naming another uploader',
+    `insert into public.ks_documents
+       (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder, uploaded_by_user_id)
+     values (${lit(docCallerForged)}, ${lit(A)}, 'Forged uploader.pdf', 'Candidates', 'pdf', 5000, ${lit(callerDoc)}, false, ${lit(profileCallerB)})`,
+    1,
+  ),
+  count(
+    'caller_a',
+    'the supplied uploader is replaced by caller A',
+    `select count(*) from public.ks_documents
+     where id = ${lit(docCallerForged)}
+       and uploaded_by_user_id = ${lit(profileCallerA)}
+       and uploaded_by_user_id <> ${lit(profileCallerB)}`,
+    1,
+  ),
+  count(
+    'caller_a',
+    'sees eight tenant metadata rows',
+    `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
+    8,
+  ),
+]);
+
+// ---------------------------------------------------------------------------
+// Caller B: another caller in the same tenant. Can read, cannot delete A's rows
+// and cannot delete a sample row.
+// ---------------------------------------------------------------------------
+const callerB = block('caller_b', [
+  count(
+    'caller_b',
+    'sees the tenant metadata rows',
+    `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
+    8,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete caller A\'s first document',
+    `delete from public.ks_documents where id = ${lit(docCaller)}`,
+    0,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete caller A\'s second document',
+    `delete from public.ks_documents where id = ${lit(docCallerSecond)}`,
+    0,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete a sample row',
+    `delete from public.ks_documents where id = ${lit(docPlaceholder)}`,
+    0,
+  ),
+  rows(
+    'caller_b',
+    'cannot delete a legacy row with no uploader',
+    `delete from public.ks_documents where id = ${lit(docLegacy)}`,
+    0,
+  ),
+]);
+
+// ---------------------------------------------------------------------------
+// Caller A again: can delete its own non-sample rows, not a sample row.
+// ---------------------------------------------------------------------------
+const callerADelete = block('caller_a', [
+  rows(
+    'caller_a',
+    'deletes its own document',
     `delete from public.ks_documents where id = ${lit(docCaller)}`,
     1,
   ),
@@ -399,8 +572,20 @@ const callerA = block('caller_a', [
   ),
   rows(
     'caller_a',
+    'deletes the row that named another uploader',
+    `delete from public.ks_documents where id = ${lit(docCallerForged)}`,
+    1,
+  ),
+  rows(
+    'caller_a',
     'cannot delete a sample row',
     `delete from public.ks_documents where id = ${lit(docPlaceholder)}`,
+    0,
+  ),
+  rows(
+    'caller_a',
+    'cannot delete a legacy row with no uploader',
+    `delete from public.ks_documents where id = ${lit(docLegacy)}`,
     0,
   ),
   denied(
@@ -414,6 +599,43 @@ const callerA = block('caller_a', [
     'cannot write a metadata row into tenant B',
     `insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder)
      values (${lit(docCrossTenant)}, ${lit(B)}, 'Cross tenant.pdf', 'Candidates', 'pdf', 1000, ${lit(bDoc)}, false)`,
+  ),
+  count(
+    'caller_a',
+    'sees six tenant metadata rows',
+    `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
+    6,
+  ),
+]);
+
+// ---------------------------------------------------------------------------
+// Owner A again: can delete any document in the tenant, including a caller's
+// upload and a sample row.
+// ---------------------------------------------------------------------------
+const ownerALate = block('owner_a', [
+  rows(
+    'owner_a',
+    'deletes a document uploaded by a caller',
+    `delete from public.ks_documents where id = ${lit(docCallerSecond)}`,
+    1,
+  ),
+  rows(
+    'owner_a',
+    'deletes a sample row',
+    `delete from public.ks_documents where id = ${lit(docPlaceholderOwner)}`,
+    1,
+  ),
+  rows(
+    'owner_a',
+    'deletes a legacy row with no uploader',
+    `delete from public.ks_documents where id = ${lit(docLegacy)}`,
+    1,
+  ),
+  count(
+    'owner_a',
+    'three tenant metadata rows remain',
+    `select count(*) from public.ks_documents where tenant_id = ${lit(A)}`,
+    3,
   ),
 ]);
 
@@ -443,7 +665,7 @@ const viewerA = block('viewer_a', [
     'viewer_a',
     'cannot write a metadata row',
     `insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder)
-     values ('99999999-0000-4000-8000-000000000008', ${lit(A)}, 'Viewer.pdf', 'Candidates', 'pdf', 1000, ${lit(ownerRead)}, false)`,
+     values ('99999999-0000-4000-8000-000000000010', ${lit(A)}, 'Viewer.pdf', 'Candidates', 'pdf', 1000, ${lit(ownerRead)}, false)`,
   ),
   rows(
     'viewer_a',
@@ -503,7 +725,7 @@ const ownerB = block('owner_b', [
     'owner_b',
     'cannot write a metadata row into tenant A',
     `insert into public.ks_documents (id, tenant_id, name, folder, kind, size_bytes, url, is_placeholder)
-     values ('99999999-0000-4000-8000-000000000009', ${lit(A)}, 'Cross tenant.pdf', 'Centres', 'pdf', 1000, ${lit(ownerRead)}, false)`,
+     values ('99999999-0000-4000-8000-000000000011', ${lit(A)}, 'Cross tenant.pdf', 'Centres', 'pdf', 1000, ${lit(ownerRead)}, false)`,
   ),
 ]);
 
@@ -562,7 +784,13 @@ const sql = [
   asIdentity(claimsFor(authAdminA, A, 'admin', 'ALL')) + 'set local role authenticated;',
   adminA,
   asIdentity(claimsFor(authCallerA, A, 'caller', 'CALLER_1')) + 'set local role authenticated;',
-  callerA,
+  callerAUpload,
+  asIdentity(claimsFor(authCallerB, A, 'caller', 'CALLER_1')) + 'set local role authenticated;',
+  callerB,
+  asIdentity(claimsFor(authCallerA, A, 'caller', 'CALLER_1')) + 'set local role authenticated;',
+  callerADelete,
+  asIdentity(claimsFor(authOwnerA, A, 'owner', 'ALL')) + 'set local role authenticated;',
+  ownerALate,
   asIdentity(claimsFor(authViewerA, A, 'viewer', 'ALL')) + 'set local role authenticated;',
   viewerA,
   asIdentity(claimsFor(authOwnerB, B, 'owner', 'ALL')) + 'set local role authenticated;',
@@ -588,7 +816,20 @@ try {
         where schemaname = 'storage' and tablename = 'objects' and policyname like 'ks_documents\\_%') as policies,
        (select count(*) from pg_constraint c join pg_class t on t.oid = c.conrelid
         where c.contype = 'c' and t.relnamespace = 'public'::regnamespace
-          and t.relname = 'ks_documents' and c.conname = 'ks_documents_url_object_path') as url_check`,
+          and t.relname = 'ks_documents' and c.conname = 'ks_documents_url_object_path') as url_check,
+       (select count(*) from information_schema.columns
+        where table_schema = 'public' and table_name = 'ks_documents'
+          and column_name = 'uploaded_by_user_id') as uploader_column,
+       (select count(*) from pg_trigger
+        where tgrelid = 'public.ks_documents'::regclass and tgname = 'ks_documents_set_uploader'
+          and not tgisinternal) as uploader_trigger,
+       (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'set_document_uploader') as uploader_function,
+       (select count(*) from pg_indexes
+        where schemaname = 'public' and tablename = 'ks_documents'
+          and indexname = 'ks_documents_uploaded_by_idx') as uploader_index,
+       (select count(*) from pg_constraint
+        where conname = 'ks_documents_uploaded_by_fk') as uploader_fk`,
   );
 } catch (cause) {
   console.error(`Pre-run probe failed: ${cause.message}`);
@@ -644,10 +885,13 @@ try {
     `select
        (select count(*) from public.tenants where id in (${lit(A)}, ${lit(B)})) as tenants,
        (select count(*) from public.users
-        where id in (${lit(profileOwnerA)}, ${lit(profileAdminA)}, ${lit(profileCallerA)}, ${lit(profileViewerA)}, ${lit(profileOwnerB)})) as profiles,
+        where id in (${lit(profileOwnerA)}, ${lit(profileAdminA)}, ${lit(profileCallerA)}, ${lit(profileCallerB)},
+                     ${lit(profileViewerA)}, ${lit(profileOwnerB)})) as profiles,
        (select count(*) from public.ks_documents
         where id in (${lit(docOwner)}, ${lit(docAdmin)}, ${lit(docCaller)}, ${lit(docPlaceholder)},
-                     ${lit(docForgedSample)}, ${lit(docPublicUrl)}, ${lit(docCrossTenant)})) as documents,
+                     ${lit(docForgedSample)}, ${lit(docPublicUrl)}, ${lit(docCrossTenant)},
+                     ${lit(docCallerSecond)}, ${lit(docCallerForged)}, ${lit(docPlaceholderOwner)},
+                     ${lit(docLegacy)})) as documents,
        (select count(*) from storage.objects
         where bucket_id = 'documents' and name in (${objectNames.map(lit).join(', ')})) as objects,
        (select count(*) from storage.buckets where id = 'documents') as buckets,
@@ -659,7 +903,20 @@ try {
           and policyname in ('rls_ks_documents_insert_caller', 'rls_ks_documents_delete_caller')) as caller_policies,
        (select count(*) from pg_constraint c join pg_class t on t.oid = c.conrelid
         where c.contype = 'c' and t.relnamespace = 'public'::regnamespace
-          and t.relname = 'ks_documents' and c.conname = 'ks_documents_url_object_path') as url_check`,
+          and t.relname = 'ks_documents' and c.conname = 'ks_documents_url_object_path') as url_check,
+       (select count(*) from information_schema.columns
+        where table_schema = 'public' and table_name = 'ks_documents'
+          and column_name = 'uploaded_by_user_id') as uploader_column,
+       (select count(*) from pg_trigger
+        where tgrelid = 'public.ks_documents'::regclass and tgname = 'ks_documents_set_uploader'
+          and not tgisinternal) as uploader_trigger,
+       (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'set_document_uploader') as uploader_function,
+       (select count(*) from pg_indexes
+        where schemaname = 'public' and tablename = 'ks_documents'
+          and indexname = 'ks_documents_uploaded_by_idx') as uploader_index,
+       (select count(*) from pg_constraint
+        where conname = 'ks_documents_uploaded_by_fk') as uploader_fk`,
   );
 } catch (cause) {
   console.error(`Rollback check failed: ${cause.message}`);
@@ -678,6 +935,11 @@ const expected = {
   policies: Number(before?.[0]?.policies ?? 0),
   caller_policies: 0,
   url_check: Number(before?.[0]?.url_check ?? 0),
+  uploader_column: Number(before?.[0]?.uploader_column ?? 0),
+  uploader_trigger: Number(before?.[0]?.uploader_trigger ?? 0),
+  uploader_function: Number(before?.[0]?.uploader_function ?? 0),
+  uploader_index: Number(before?.[0]?.uploader_index ?? 0),
+  uploader_fk: Number(before?.[0]?.uploader_fk ?? 0),
 };
 const leaked = remaining
   ? Object.entries(expected).filter(([key, value]) => Number(remaining[key]) !== value)
@@ -686,7 +948,7 @@ if (leaked.length > 0) {
   console.error(`Rollback failed: ${JSON.stringify(remaining)} (expected ${JSON.stringify(expected)})`);
   process.exit(1);
 }
-console.log('Rollback verified: no fixture tenant, profile, document, policy, constraint or storage object remains; the bucket is back to its pre-run state.');
+console.log('Rollback verified: no fixture tenant, profile, document, policy, constraint, column, trigger or storage object remains; the bucket is back to its pre-run state.');
 
 if (failed.length > 0) {
   console.error('Storage policies failed.');

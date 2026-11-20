@@ -14,3 +14,18 @@ read or download tenant A's files, even with a direct URL.
 - [ ] Deleting removes the metadata and the stored object.
 - [ ] Uploads are limited by type and size with a clear error.
 - [ ] A guessed storage URL does not bypass the tenant policy.
+
+## Decisions
+
+- **Caller writes extend the ticket 05 matrix for `ks_documents`.** A caller may
+  upload and delete their own non-sample documents. The extension stays
+  tenant-scoped: the caller insert/delete policies require
+  `uploaded_by_user_id = current_profile_id()`, and `uploaded_by_user_id` is set
+  by a before-insert trigger from `public.current_profile_id()`, never from
+  client input. Owner and admin remain tenant-wide, including sample rows.
+  Existing rows keep `uploaded_by_user_id` null, so a caller cannot delete them;
+  staff can. Sample rows are never deletable by a caller.
+- **Storage object policies keep the role split.** Select is any tenant member;
+  insert/delete are owner, admin and caller over the tenant prefix. The
+  uploader-scoped rule above governs the metadata row.
+

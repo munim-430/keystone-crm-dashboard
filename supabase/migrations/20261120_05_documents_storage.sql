@@ -22,10 +22,10 @@
 --
 -- Idempotent. The migration runner wraps this file in a transaction.
 --
--- Rollback: drop the three storage policies, the two caller policies on
--- ks_documents and the url check constraint, then delete the bucket row. No
--- object is removed by a rollback; delete stored objects first if the bucket
--- has data.
+-- Rollback: drop the uploader trigger, function, index and column; drop the
+-- three storage policies, the two caller policies on ks_documents and the url
+-- check constraint; then delete the bucket row. No object is removed by a
+-- rollback; delete stored objects first if the bucket has data.
 
 -- ---------------------------------------------------------------------------
 -- 1. The bucket
@@ -60,7 +60,54 @@ alter table public.ks_documents
   check (url = '' or url like 'tenant/%');
 
 -- ---------------------------------------------------------------------------
--- 2. Storage policies
+-- 2. Uploader attribution
+-- ---------------------------------------------------------------------------
+
+-- A caller may delete only a document they uploaded (ticket 13 pre-review
+-- correction). The column records the profile, not the Auth uid, and the
+-- trigger owns it: a value supplied in the request is overwritten. Existing
+-- rows keep null and a caller cannot delete them; staff can.
+alter table public.ks_documents
+  add column if not exists uploaded_by_user_id uuid;
+
+alter table public.ks_documents
+  drop constraint if exists ks_documents_uploaded_by_fk;
+alter table public.ks_documents
+  add constraint ks_documents_uploaded_by_fk
+  foreign key (uploaded_by_user_id) references public.users(id) on delete set null;
+
+create index if not exists ks_documents_uploaded_by_idx
+  on public.ks_documents (uploaded_by_user_id);
+
+comment on column public.ks_documents.uploaded_by_user_id is
+  'Profile that uploaded the object. Set by the before-insert trigger from public.current_profile_id(); never sent by a client. A caller may delete only a row with their own profile id; a null legacy row stays with staff.';
+
+create or replace function public.set_document_uploader()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- Deliberately unconditional: a value supplied by the writer is replaced.
+  new.uploaded_by_user_id := public.current_profile_id();
+  return new;
+end;
+$$;
+
+comment on function public.set_document_uploader() is
+  'Stamps ks_documents.uploaded_by_user_id from the signed-in profile on insert; a client cannot forge it.';
+
+revoke all on function public.set_document_uploader() from public;
+grant execute on function public.set_document_uploader() to authenticated, service_role;
+
+drop trigger if exists ks_documents_set_uploader on public.ks_documents;
+create trigger ks_documents_set_uploader
+before insert on public.ks_documents
+for each row execute function public.set_document_uploader();
+
+-- ---------------------------------------------------------------------------
+-- 3. Storage policies
 -- ---------------------------------------------------------------------------
 
 -- Select: any member whose tenant matches the key prefix. This is what the
@@ -105,20 +152,25 @@ using (
 -- cannot silently change a file another member already opened.
 
 -- ---------------------------------------------------------------------------
--- 3. Metadata write policy for a caller
+-- 4. Metadata write policies for a caller
 -- ---------------------------------------------------------------------------
 
 -- Ticket 05 gives a caller select only on ks_documents. Ticket 13 makes a
 -- caller an uploader and deleter, so the table needs the matching insert and
 -- delete policies: the storage policy alone would let the object through and
 -- then fail the metadata row, or leave an orphan when the row is deleted.
--- A caller cannot forge a "Sample" row: is_placeholder must be false.
+--
+-- The scope is the caller's own upload, not the tenant: uploaded_by_user_id is
+-- set by the trigger above from current_profile_id(), so a caller cannot delete
+-- another member's document even by id. is_placeholder must be false, so a
+-- caller can never touch a Sample row.
 drop policy if exists rls_ks_documents_insert_caller on public.ks_documents;
 create policy rls_ks_documents_insert_caller on public.ks_documents
 for insert to authenticated
 with check (
   tenant_id = (select public.current_tenant_id())
   and (select public.current_member_role()) = 'caller'
+  and uploaded_by_user_id = (select public.current_profile_id())
   and is_placeholder = false
 );
 
@@ -128,5 +180,6 @@ for delete to authenticated
 using (
   tenant_id = (select public.current_tenant_id())
   and (select public.current_member_role()) = 'caller'
+  and uploaded_by_user_id = (select public.current_profile_id())
   and is_placeholder = false
 );
