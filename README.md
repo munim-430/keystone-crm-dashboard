@@ -84,6 +84,28 @@ The runner records each file in `public.schema_migrations` and skips what is
 already applied. The first migration adds `tenants`, `memberships` and a
 `tenant_id` on every domain table.
 
+### RLS enforcement (ticket 05)
+
+`supabase/migrations/20261120_03_rls_enforcement.sql` is authored but **not
+applied**. It adds the token claims, the `hub_districts` reference table and the
+policy matrix, then revokes `anon` grants. Applying it before the dashboard and
+the caller app send the user's JWT will blank every page and block every caller.
+
+Prove it without touching the database:
+
+```bash
+npm run test:rls
+```
+
+The harness applies the migration inside `begin … rollback` through the
+Management API, runs the matrix as anonymous, owner A, owner B, caller A, admin
+A and viewer A, and exits non-zero on the first regression. It seeds two
+disposable tenants; nothing is persisted.
+
+Claim names: `tenant_id`, `member_role`, `hub`. The top-level JWT `role` claim
+belongs to PostgREST (`authenticated`/`anon`); the membership role is
+`member_role` and every policy reads it through `public.current_member_role()`.
+
 ## Accounts and invitations
 
 `POST /api/admin/invite` (owner session) takes `{ email, name, role, hub, dryRun? }`,
