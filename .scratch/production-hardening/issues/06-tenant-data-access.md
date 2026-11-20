@@ -15,3 +15,15 @@ receives tenant B's configuration.
 - [ ] An unauthenticated request to the configuration endpoint is rejected.
 - [ ] A member of tenant B cannot obtain tenant A's configuration.
 - [ ] The duplicated table queries in the React data module and the page overlay are consolidated behind one contract.
+
+## Decisions (2026-11-20)
+
+- The anonymous branding branch of `GET /api/tenant/config` reads `tenants`
+  with the service-role client during the transition. RLS is authored but not
+  applied, and the policy matrix deliberately has no anonymous `tenants`
+  policy, so an anon-client read is impossible today. The branch is active-only,
+  slug or single-active-tenant scoped, returns a whitelisted branding shape and
+  accepts no caller-supplied filters. Replace it with a column-limited anon RPC
+  when ticket 05 is applied.
+- The legacy `ks_session` branch also uses the service role; the shared
+  password is the credential during the transition.
