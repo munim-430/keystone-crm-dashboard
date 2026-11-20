@@ -10,6 +10,8 @@ describe('navigationForRole', () => {
         'centers',
         'messages',
         'pipelines',
+        'services',
+        'candidates',
         'pages',
       ]);
     }
@@ -26,7 +28,7 @@ describe('navigationForRole', () => {
   });
 
   it('shows nothing role-gated without a role', () => {
-    expect(navigationForRole(null)).toHaveLength(5);
+    expect(navigationForRole(null)).toHaveLength(7);
   });
 });
 

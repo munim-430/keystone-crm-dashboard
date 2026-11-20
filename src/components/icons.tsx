@@ -41,3 +41,5 @@ export const Alert = icon('0 0 16 16', 1.5, <><path d="M8 1l7 13H1L8 1z" /><path
 export const NavPages = icon('0 0 24 24', 1.5, <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="4" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="10" width="7" height="11" rx="1.5" /></>);
 export const NavMessages = icon('0 0 24 24', 1.5, <><path d="M21 11.5a8.4 8.4 0 01-9 8.5 8.9 8.9 0 01-4-.9L3 21l1.9-4.6A8.4 8.4 0 013 11.5 8.4 8.4 0 0112 3a8.4 8.4 0 019 8.5z" /><path d="M8 10h8M8 14h5" /></>);
 export const NavPipelines = icon('0 0 24 24', 1.5, <><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></>);
+export const NavServices = icon('0 0 24 24', 1.5, <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M3 12h18" /></>);
+export const NavCandidates = icon('0 0 24 24', 1.5, <><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z" /><circle cx="12" cy="12.5" r="2" /><path d="M9 17.5c0-1.7 1.3-3 3-3s3 1.3 3 3" /></>);

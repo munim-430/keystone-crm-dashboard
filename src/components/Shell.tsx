@@ -8,7 +8,7 @@ import type { Status } from '../lib/types';
 import { effectiveRole, type Role } from '../../shared/roles.js';
 import { displayName, initialOf, navigationForRole, roleSummary } from '../lib/navigation';
 import { Glass } from './Glass';
-import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavDashboard, NavMessages, NavPages, NavPipelines, NavTables, Search, Sun, Users } from './icons';
+import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavCandidates, NavDashboard, NavMessages, NavPages, NavPipelines, NavServices, NavTables, Search, Sun, Users } from './icons';
 import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
@@ -209,6 +209,24 @@ function Sidebar({ open, rail, onSignOut, user, role }: { open: boolean; rail: b
           >
             <NavPipelines className="icon" width={18} height={18} />
             <span className="nav-text">Pipelines</span>
+          </Link>
+          <Link
+            className={`nav-link${location.pathname === '/services' ? ' active' : ''}`}
+            to="/services"
+            aria-current={location.pathname === '/services' ? 'page' : undefined}
+            data-rail-label="Services"
+          >
+            <NavServices className="icon" width={18} height={18} />
+            <span className="nav-text">Services</span>
+          </Link>
+          <Link
+            className={`nav-link${location.pathname === '/candidates' ? ' active' : ''}`}
+            to="/candidates"
+            aria-current={location.pathname === '/candidates' ? 'page' : undefined}
+            data-rail-label="Candidates"
+          >
+            <NavCandidates className="icon" width={18} height={18} />
+            <span className="nav-text">Candidates</span>
           </Link>
         </div>
         {adminItems.length ? (

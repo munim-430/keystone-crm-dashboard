@@ -18,6 +18,8 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'centers', label: 'Centers', href: '/centers', group: 'general' },
   { id: 'messages', label: 'Messages', href: '/messages', group: 'general' },
   { id: 'pipelines', label: 'Pipelines', href: '/pipelines', group: 'general' },
+  { id: 'services', label: 'Services', href: '/services', group: 'general' },
+  { id: 'candidates', label: 'Candidates', href: '/candidates', group: 'general' },
   { id: 'pages', label: 'All admin pages', href: '/pages/', group: 'general' },
   {
     id: 'user_management',
