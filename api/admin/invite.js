@@ -16,7 +16,7 @@ function originOf(req) {
   }
 }
 
-export default async function handler(req, res) {
+async function handleInvite(req, res, store) {
   if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'Method not allowed' });
 
   // Owner-only tenant surface. A caller or viewer receives a 403 from the
@@ -24,7 +24,7 @@ export default async function handler(req, res) {
   // from a token claim.
   let actor;
   try {
-    actor = await resolveActor(req, { store: supabaseTenantStore });
+    actor = await resolveActor(req, { store });
   } catch (error) {
     return send(res, 500, { ok: false, error: error instanceof Error ? error.message : 'Could not resolve the caller.' });
   }
@@ -41,7 +41,7 @@ export default async function handler(req, res) {
   let tenantId = actor.tenantId;
   if (!tenantId) {
     try {
-      tenantId = (await deploymentTenant(supabaseTenantStore))?.id ?? null;
+      tenantId = (await deploymentTenant(store))?.id ?? null;
     } catch (error) {
       return send(res, 500, { ok: false, error: error instanceof Error ? error.message : 'Could not resolve the tenant.' });
     }
@@ -152,3 +152,11 @@ export default async function handler(req, res) {
     return send(res, 500, { ok: false, error: error instanceof Error ? error.message : 'Invite failed.' });
   }
 }
+
+// The store is injectable so the owner-only denial can be tested without a
+// Supabase project; production always uses the server store.
+export function createInviteHandler({ store = supabaseTenantStore } = {}) {
+  return (req, res) => handleInvite(req, res, store);
+}
+
+export default createInviteHandler();
