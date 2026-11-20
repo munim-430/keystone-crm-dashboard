@@ -10,9 +10,15 @@ export function validateInvite(body) {
   const role = String(body?.role ?? '').trim().toLowerCase();
   const hub = String(body?.hub ?? 'ALL').trim().toUpperCase();
   const phone = String(body?.phone ?? '').trim();
+  const profileId = String(body?.profileId ?? '').trim();
+  const pin = String(body?.pin ?? '').trim();
+  const linkTo = Boolean(profileId || pin);
 
   if (!EMAIL.test(email)) errors.push('A valid email address is required.');
-  if (name.length < 2 || name.length > 80) errors.push('A name between 2 and 80 characters is required.');
+  if (!linkTo && (name.length < 2 || name.length > 80)) errors.push('A name between 2 and 80 characters is required.');
+  if (profileId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(profileId)) errors.push('profileId must be a UUID.');
+  if (pin && !/^[0-9]{4}$/.test(pin)) errors.push('pin must be four digits.');
+  if (profileId && pin) errors.push('Pass either profileId or pin, not both.');
   if (!ROLES.includes(role)) errors.push(`Role must be one of: ${ROLES.join(', ')}.`);
   if (!HUBS.includes(hub)) errors.push(`Hub must be one of: ${HUBS.join(', ')}.`);
   if (role === 'caller' && hub === 'ALL') errors.push('A caller needs a specific hub.');
@@ -22,7 +28,7 @@ export function validateInvite(body) {
   return {
     ok: errors.length === 0,
     errors,
-    value: { email, name, role, hub, phone: phone || null },
+    value: { email, name, role, hub, phone: phone || null, profileId: profileId || null, pin: pin || null },
   };
 }
 

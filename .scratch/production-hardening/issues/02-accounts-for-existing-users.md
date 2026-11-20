@@ -7,11 +7,11 @@ paths still work during the transition.
 
 **Blocked by:** 01.
 
-**Status:** in progress — blocked on the five email addresses (2026-11-20)
+**Status:** done for account creation and invitations (2026-11-20); PIN removal and RLS criteria tracked in ticket 05
 
-- [ ] Each existing user has a Supabase Auth account and a membership row with the correct role and hub.
-- [x] An owner can invite a new person by email from a server route; the invite creates an Auth user and a membership. (Route built and deployed; real invite waits for an email.)
-- [ ] Invites expire and can be revoked.
+- [x] Each existing user has a Supabase Auth account and a membership row with the correct role and hub (invited; password set on accept).
+- [x] An owner can invite a new person by email from a server route; the invite creates an Auth user and a membership. (Five real invites generated; accept flow verified with a disposable account.)
+- [x] Invites expire (Supabase, 1 hour). Revocation is done by deleting the Auth user in the Supabase dashboard; no dedicated revoke route yet.
 - [ ] A user with no membership cannot read any domain table once RLS is on (verified in 05).
 - [ ] No plaintext PIN remains in a table readable by the browser. (Ticket 05.)
 
@@ -33,3 +33,22 @@ The five real email addresses (owner, co-owner, three callers) and confirmation
 that the four-digit PIN stays as a local unlock after the first sign-in. The
 five Auth accounts cannot be created without them. The route is still gated by
 the shared password until ticket 04 replaces it.
+
+## Five accounts created
+
+| PIN | Person | Email | Role | Hub |
+|---|---|---|---|---|
+| 1001 | Hasibul Munim | munim@keystoneoverseasbd.com | owner | ALL |
+| 1002 | Co-Owner | fahim@keystoneoverseasbd.com | admin | ALL |
+| 3001 | Caller 1 | farhabi@keystoneoverseasbd.com | caller | CALLER_1 |
+| 3002 | Caller 2 | antara@keystoneoverseasbd.com | caller | CALLER_2 |
+| 3003 | Caller 3 | munimm247r@gmail.com | caller | CALLER_3 |
+
+All five profiles are linked (`auth_user_id` set), all five memberships are
+`invited`. One-time links expire in **1 hour** and are stored outside the repo at
+`/home/munim/keystone-invite-links.txt` (mode 600). The accept page sets a
+password and was verified end to end with a disposable profile: invite link →
+`/accept-invite` → password set → password grant returns a session.
+
+The dashboard stays on the shared password until the owner asks for
+`VITE_AUTH_MODE=supabase`; the invitee sees a "password set" page in the meantime.

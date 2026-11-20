@@ -13,7 +13,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: {
     persistSession: SUPABASE_AUTH,
     autoRefreshToken: SUPABASE_AUTH,
-    detectSessionInUrl: SUPABASE_AUTH,
+    detectSessionInUrl: true,
   },
 });
 

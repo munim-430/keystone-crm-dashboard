@@ -9,6 +9,7 @@ import { DataProvider } from './lib/store';
 import { Centers, centersBreadcrumb } from './pages/Centers';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
+import { AcceptInvite } from './pages/AcceptInvite';
 
 type Auth = 'checking' | 'in' | 'out' | 'forbidden';
 
@@ -41,6 +42,7 @@ const shellUser = (session: SessionContext | null) => session
   : undefined;
 
 export function App() {
+  const location = useLocation();
   const [auth, setAuth] = useState<Auth>('checking');
   const [session, setSession] = useState<SessionContext | null>(null);
 
@@ -92,6 +94,7 @@ export function App() {
     setAuth('out');
   }, []);
 
+  if (location.pathname === '/accept-invite') return <AcceptInvite />;
   if (auth === 'checking') return <div className="boot" role="status" aria-label="Loading" />;
   if (auth === 'out') return <Login onSuccess={() => void onSignedIn()} />;
   if (auth === 'forbidden') {

@@ -25,7 +25,7 @@ export default async function handler(req, res) {
   const body = await readJson(req);
   const check = validateInvite(body);
   if (!check.ok) return send(res, 400, { ok: false, errors: check.errors });
-  const { email, name, role, hub, phone } = check.value;
+  const { email, role, hub, phone, profileId, pin } = check.value;
 
   if (body.dryRun === true) {
     return send(res, 200, { ok: true, dryRun: true, value: check.value });
@@ -36,7 +36,24 @@ export default async function handler(req, res) {
 
   const admin = adminClient();
   let authUser = null;
+  let existingProfile = null;
   try {
+    if (profileId || pin) {
+      let query = admin.from('users').select('id,name,role,hub,tenant_id,auth_user_id,email').limit(1);
+      query = profileId ? query.eq('id', profileId) : query.eq('pin', pin);
+      const { data: profile, error: profileLookupError } = await query.maybeSingle();
+      if (profileLookupError) throw new Error(profileLookupError.message);
+      if (!profile) return send(res, 404, { ok: false, error: 'No profile matches that id or PIN.' });
+      if (profile.tenant_id !== TENANT_ID) return send(res, 403, { ok: false, error: 'Profile belongs to another tenant.' });
+      if (profile.auth_user_id) return send(res, 409, { ok: false, error: 'That profile already has an account.' });
+      if (profile.email && profile.email.toLowerCase() !== email) {
+        return send(res, 409, { ok: false, error: 'That profile already has a different email.' });
+      }
+      existingProfile = profile;
+    }
+    const name = check.value.name || existingProfile?.name;
+    if (!name) return send(res, 400, { ok: false, error: 'A name is required.' });
+
     const { data, error } = await admin.auth.admin.generateLink({
       type: 'invite',
       email,
@@ -48,24 +65,40 @@ export default async function handler(req, res) {
     }
     authUser = data.user;
 
-    const profile = {
-      id: authUser.id,
-      auth_user_id: authUser.id,
-      email,
-      pin: null,
-      name,
-      role: legacyProfileRole(role),
-      hub,
-      phone,
-      is_active: true,
-      invited_at: new Date().toISOString(),
-      tenant_id: TENANT_ID,
-    };
-    const { error: profileError } = await admin.from('users').upsert(profile, { onConflict: 'id' });
-    if (profileError) throw new Error(profileError.message);
+    const invitedAt = new Date().toISOString();
+    let profileUserId = authUser.id;
+    if (existingProfile) {
+      profileUserId = existingProfile.id;
+      const { error: profileError } = await admin.from('users').update({
+        auth_user_id: authUser.id,
+        email,
+        name,
+        role: legacyProfileRole(role),
+        hub,
+        phone,
+        is_active: true,
+        invited_at: invitedAt,
+      }).eq('id', existingProfile.id);
+      if (profileError) throw new Error(profileError.message);
+    } else {
+      const { error: profileError } = await admin.from('users').insert({
+        id: authUser.id,
+        auth_user_id: authUser.id,
+        email,
+        pin: null,
+        name,
+        role: legacyProfileRole(role),
+        hub,
+        phone,
+        is_active: true,
+        invited_at: invitedAt,
+        tenant_id: TENANT_ID,
+      });
+      if (profileError) throw new Error(profileError.message);
+    }
 
     const { error: membershipError } = await admin.from('memberships').upsert(
-      { tenant_id: TENANT_ID, user_id: authUser.id, role, status: 'invited' },
+      { tenant_id: TENANT_ID, user_id: profileUserId, role, status: 'invited' },
       { onConflict: 'tenant_id,user_id' },
     );
     if (membershipError) throw new Error(membershipError.message);
@@ -74,6 +107,7 @@ export default async function handler(req, res) {
       ok: true,
       dryRun: false,
       userId: authUser.id,
+      profileId: profileUserId,
       email,
       // The owner forwards this one-time link. No email is sent, so the route
       // works before SMTP is configured.
