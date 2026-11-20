@@ -70,6 +70,20 @@ delete from public.ks_services where is_placeholder;
 
 The tables themselves stay, so the pages keep working with empty states.
 
+## Database migrations
+
+Schema changes live in `supabase/migrations/` and are applied with the Supabase
+Management API:
+
+```bash
+export SUPABASE_ACCESS_TOKEN=...   # personal access token, never commit it
+npm run db:migrate
+```
+
+The runner records each file in `public.schema_migrations` and skips what is
+already applied. The first migration adds `tenants`, `memberships` and a
+`tenant_id` on every domain table.
+
 ## Run it locally
 
 ```bash
