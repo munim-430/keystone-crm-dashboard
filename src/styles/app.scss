@@ -536,3 +536,61 @@ select.form-control.dt-district { width: 190px; height: 32px; font-size: 13px; }
 .doc-media-body { display: grid; gap: 4px; padding: 10px 12px 12px; }
 .doc-media-body .table-actions { margin-top: 2px; }
 @media (max-width: 576px) { .doc-media-grid { grid-template-columns: minmax(0, 1fr); padding-inline: 12px; } }
+
+// ────────────────────────
+//  Audit log (ticket 14)
+// ────────────────────────
+.audit-filter-form { margin-bottom: 16px; }
+.audit-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+}
+.audit-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1100px) { .audit-filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .audit-filter-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.audit-table td { vertical-align: top; }
+.audit-target-id {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audit-diff summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--primary);
+  white-space: nowrap;
+}
+.audit-diff-table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.audit-diff-table th,
+.audit-diff-table td {
+  padding: 4px 6px;
+  border-top: 1px solid var(--border-color-light);
+  text-align: left;
+  vertical-align: top;
+}
+.audit-diff-table th {
+  font-size: 10px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.audit-diff-value { max-width: 220px; overflow-wrap: anywhere; }
+.audit-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 16px;
+}
+.audit-pagination-note { font-size: 11.5px; color: var(--text-muted); }

@@ -14,3 +14,35 @@ or delete an event.
 - [ ] A cross-tenant request returns no events.
 - [ ] The event survives a transaction rollback of the business change only when the change committed (no phantom events).
 - [ ] The audit page is reachable from the admin navigation.
+
+## Decisions
+
+- **Clients have no write privilege at all.** `anon` and `authenticated` are
+  revoked, then `authenticated` is granted SELECT only. This is stronger than
+  the ticket's "zero rows" phrasing: an owner's UPDATE is refused with 42501
+  before RLS is considered. The harness also grants UPDATE/DELETE temporarily
+  inside the transaction to prove the policy layer alone returns zero rows,
+  then revokes the grant again. A privileged `postgres`/`service_role` writer
+  bypasses RLS, so the `before update or delete` trigger is what refuses it
+  with 42501. TRUNCATE has no row trigger, so it is revoked from `service_role`
+  too.
+- **The event writer is one security-definer function for six tables.** The
+  tenant comes from `public.current_tenant_id()` and falls back to the written
+  row's tenant only when a direct server write carries no claim; the actor is
+  always `public.current_profile_id()` and the role always
+  `public.current_member_role()`. The row and the client never choose the
+  actor.
+- **Two action names extend the brief's list because the trigger coverage
+  requires them.** `ks_services` fires on insert/update/delete, so
+  `service.created` and `service.deleted` join `service.updated`; the
+  `b2b_partners` trigger also watches assignment and lease columns, so a
+  non-status change is `centre.assignment_changed` while a status move stays
+  `centre.status_changed`.
+- **The transitional `assigned_caller_pin` is redacted like `users.pin`.** The
+  b2b trigger needs to notice a PIN change, but the before/after snapshot must
+  not store a credential. `public.audit_redact()` removes `pin`, `auth_user_id`
+  and `assigned_caller_pin` from every snapshot.
+- **The table and its select policy live in migration 06.** Migration 03's
+  conditional block is a no-op in name order; the policy name matches that
+  block so a database that already has the table does not end up with two
+  select policies. Migration 03 is not modified.

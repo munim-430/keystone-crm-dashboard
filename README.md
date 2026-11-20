@@ -43,6 +43,7 @@ now hold:
 | Outreach | Conversations and message log | `ks_outreach_messages` |
 | Recruitment | Employers, employer detail, recruitment board | `ks_pipelines`, `ks_pipeline_cards` |
 | Documents | Files and media | `ks_documents` |
+| Audit log | Owner/admin history of every privileged change | `audit_events` (ticket 14, migration not applied) |
 | UI library / Forms / Layouts | Components, forms, icons, typography, layouts | Static, no data |
 
 Every number on the live pages comes from Supabase. The five `ks_*` tables are
@@ -157,6 +158,44 @@ The harness applies `03` and `05` inside `begin … rollback`, creates two
 disposable tenants and asserts owner/admin/caller writes, viewer reads, tenant B
 denial and anonymous denial. The bucket, its policies and its objects exist only
 inside the transaction; the post-run check proves nothing remains.
+
+### Audit log (ticket 14)
+
+`supabase/migrations/20261120_06_audit_log.sql` is authored but **not applied**.
+It creates `public.audit_events` and one after-trigger on each audited table
+(`ks_candidate_files`, `ks_services`, `memberships`, `ks_documents`,
+`b2b_partners` and `ks_pipelines`). The trigger writes the tenant from
+`public.current_tenant_id()`, the actor from `public.current_profile_id()` and
+the role from `public.current_member_role()`; a client request cannot choose any
+of them. `before`/`after` snapshots are the row, redacted through
+`public.audit_redact()` — no `pin`, `auth_user_id` or transitional
+`assigned_caller_pin` reaches the log. The trigger runs after the business row
+change, in the same transaction, so a rollback leaves no event.
+
+The table is append-only for every role. There is one select policy for an owner
+or an admin in the tenant and no insert, update or delete policy. `anon` and
+`authenticated` have SELECT only (no INSERT/UPDATE/DELETE/TRUNCATE);
+`service_role` keeps update/delete so the append-only `before update or delete`
+trigger is what refuses a privileged writer with SQLSTATE `42501`, and its
+TRUNCATE is revoked because row triggers cannot guard truncation. The page at
+`/audit` is linked for an owner and an admin only, filters by actor, UTC date
+range and record, orders by `created_at desc, id desc` and shows the diff
+collapsed. A caller and a viewer get no link and no rows; the server policy is
+the authority. When the table does not exist, the page shows the migration step
+instead of crashing.
+
+Prove the contract without persisting it:
+
+```bash
+SUPABASE_PROJECT_REF=<staging-ref> npm run test:audit
+
+SUPABASE_PROJECT_REF=myuvhvmdftaxvdhrwwmu npm run test:audit -- --allow-production
+```
+
+The harness applies `03` and `06` (twice, to prove the migration is
+idempotent) inside `begin … rollback`, creates two disposable tenants, exercises
+every trigger and asserts the append-only, tenant, role and rollback rules. A
+savepoint rolls a business change back and proves no event survives it.
 
 ## Accounts and invitations
 

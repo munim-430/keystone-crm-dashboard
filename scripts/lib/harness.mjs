@@ -114,6 +114,12 @@ export const denied = (identity, label, sql) =>
 export const error = (identity, label, sql, sqlstate) =>
   `  perform pg_temp.expect_error(${lit(identity)}, ${lit(label)}, $sql$${sql}$sql$, ${lit(sqlstate)});`;
 
+// The same, with the message matched too: two different guards can raise 42501
+// (a table privilege and the append-only trigger), and the assertion usually
+// cares which one spoke.
+export const errorLike = (identity, label, sql, sqlstate, like) =>
+  `  perform pg_temp.expect_error_like(${lit(identity)}, ${lit(label)}, $sql$${sql}$sql$, ${lit(sqlstate)}, ${lit(like)});`;
+
 export const block = (identity, lines) => `do $$\nbegin\n${lines.join('\n')}\nend $$;`;
 
 export const claimsFor = (sub, tenant, role, hub) =>
@@ -199,9 +205,24 @@ exception
 end;
 $fn$;
 
+create or replace function pg_temp.expect_error_like(
+  p_identity text, p_assertion text, p_sql text, p_state text, p_like text
+) returns void language plpgsql as $fn$
+begin
+  execute p_sql;
+  perform pg_temp.record(p_identity, p_assertion, false, 'statement was allowed');
+exception
+  when others then
+    perform pg_temp.record(p_identity, p_assertion,
+      sqlstate = p_state and sqlerrm ilike p_like,
+      'expected ' || p_state || ' matching ' || p_like || ', got ' || sqlstate || ': ' || sqlerrm);
+end;
+$fn$;
+
 grant execute on function pg_temp.record(text, text, boolean, text) to public;
 grant execute on function pg_temp.expect_count(text, text, text, bigint) to public;
 grant execute on function pg_temp.expect_rows(text, text, text, bigint) to public;
 grant execute on function pg_temp.expect_denied(text, text, text) to public;
 grant execute on function pg_temp.expect_error(text, text, text, text) to public;
+grant execute on function pg_temp.expect_error_like(text, text, text, text, text) to public;
 `;

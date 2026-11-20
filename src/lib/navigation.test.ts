@@ -20,12 +20,24 @@ describe('navigationForRole', () => {
 
   it('shows the owner-only administration links to an owner only', () => {
     expect(navigationForRole('owner').filter((item) => item.group === 'administration').map((item) => item.id)).toEqual([
+      'audit',
       'user_management',
       'settings',
     ]);
-    for (const role of ['admin', 'caller', 'viewer'] as const) {
+    expect(navigationForRole('admin').filter((item) => item.group === 'administration').map((item) => item.id)).toEqual([
+      'audit',
+    ]);
+    for (const role of ['caller', 'viewer'] as const) {
       expect(navigationForRole(role).filter((item) => item.group === 'administration')).toEqual([]);
     }
+  });
+
+  it('keeps the audit log away from a caller and a viewer', () => {
+    for (const role of ['caller', 'viewer'] as const) {
+      expect(navigationForRole(role).some((item) => item.href === '/audit')).toBe(false);
+    }
+    expect(navigationForRole('owner').some((item) => item.href === '/audit')).toBe(true);
+    expect(navigationForRole('admin').some((item) => item.href === '/audit')).toBe(true);
   });
 
   it('shows nothing role-gated without a role', () => {

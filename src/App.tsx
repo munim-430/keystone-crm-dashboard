@@ -9,6 +9,7 @@ import { DataProvider } from './lib/store';
 import { Centers, centersBreadcrumb } from './pages/Centers';
 import { Dashboard } from './pages/Dashboard';
 import { Candidates } from './pages/Candidates';
+import { Audit } from './pages/Audit';
 import { Documents } from './pages/Documents';
 import { Messages } from './pages/Messages';
 import { Pipelines } from './pages/Pipelines';
@@ -35,7 +36,9 @@ function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: stri
               ? ['Home', 'Candidates']
               : location.pathname === '/documents'
                 ? ['Home', 'Documents']
-                : ['Home', 'Dashboard'];
+                : location.pathname === '/audit'
+                  ? ['Home', 'Audit log']
+                  : ['Home', 'Dashboard'];
 
   useEffect(() => {
     document.title = documentTitle(breadcrumb[breadcrumb.length - 1], config);
@@ -51,6 +54,7 @@ function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: stri
         <Route path="/services" element={<Services />} />
         <Route path="/candidates" element={<Candidates />} />
         <Route path="/documents" element={<Documents />} />
+        <Route path="/audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

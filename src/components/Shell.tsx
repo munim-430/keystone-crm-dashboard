@@ -8,7 +8,7 @@ import type { Status } from '../lib/types';
 import { effectiveRole, type Role } from '../../shared/roles.js';
 import { displayName, initialOf, navigationForRole, roleSummary } from '../lib/navigation';
 import { Glass } from './Glass';
-import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavCandidates, NavDashboard, NavDocuments, NavMessages, NavPages, NavPipelines, NavServices, NavTables, Search, Sun, Users } from './icons';
+import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavAudit, NavCandidates, NavDashboard, NavDocuments, NavMessages, NavPages, NavPipelines, NavServices, NavTables, Search, Sun, Users } from './icons';
 import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
@@ -241,14 +241,33 @@ function Sidebar({ open, rail, onSignOut, user, role }: { open: boolean; rail: b
         {adminItems.length ? (
           <div className="nav-group">
             <div className="nav-label">Administration</div>
-            {adminItems.map((item) => (
-              <a key={item.id} className="nav-link" href={item.href} data-rail-label={item.label}>
-                {item.id === 'user_management'
+            {adminItems.map((item) => {
+              const active = location.pathname === item.href;
+              const className = `nav-link${active ? ' active' : ''}`;
+              const icon = item.id === 'audit'
+                ? <NavAudit className="icon" width={18} height={18} />
+                : item.id === 'user_management'
                   ? <Users className="icon" width={18} height={18} />
-                  : <Lock className="icon" width={18} height={18} />}
-                <span className="nav-text">{item.label}</span>
-              </a>
-            ))}
+                  : <Lock className="icon" width={18} height={18} />;
+              const content = <>{icon}<span className="nav-text">{item.label}</span></>;
+              // An app route uses the client router; a 58-page surface is a
+              // real navigation to a static file.
+              return item.page ? (
+                <a key={item.id} className={className} href={item.href} data-rail-label={item.label}>
+                  {content}
+                </a>
+              ) : (
+                <Link
+                  key={item.id}
+                  className={className}
+                  to={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  data-rail-label={item.label}
+                >
+                  {content}
+                </Link>
+              );
+            })}
           </div>
         ) : null}
       </nav>

@@ -1,8 +1,9 @@
-import { canOpenPage, roleLabel, type Role } from '../../shared/roles.js';
+import { canOpenPage, isRole, roleLabel, type Role } from '../../shared/roles.js';
 
 // The React shell's navigation, described once. An item that names a page
 // delegates to the shared role map, so adding a surface to the map is enough to
-// hide or show it here; a caller and a viewer never see an owner-only link.
+// hide or show it here; a caller and a viewer never see an owner-only link. An
+// app route that is not one of the 58 pages names its roles directly.
 export type NavGroup = 'general' | 'administration';
 
 export interface NavItem {
@@ -11,6 +12,7 @@ export interface NavItem {
   href: string;
   group: NavGroup;
   page?: string;
+  roles?: readonly Role[];
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -22,6 +24,13 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'candidates', label: 'Candidates', href: '/candidates', group: 'general' },
   { id: 'documents', label: 'Documents', href: '/documents', group: 'general' },
   { id: 'pages', label: 'All admin pages', href: '/pages/', group: 'general' },
+  {
+    id: 'audit',
+    label: 'Audit log',
+    href: '/audit',
+    group: 'administration',
+    roles: ['owner', 'admin'],
+  },
   {
     id: 'user_management',
     label: 'User management',
@@ -39,7 +48,10 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export function navigationForRole(role: Role | null): NavItem[] {
-  return NAV_ITEMS.filter((item) => (item.page ? canOpenPage(role, item.page) : true));
+  return NAV_ITEMS.filter((item) => {
+    if (item.roles) return isRole(role) && item.roles.includes(role);
+    return item.page ? canOpenPage(role, item.page) : true;
+  });
 }
 
 // The role line under the user's name. The hub is only meaningful to a caller;
