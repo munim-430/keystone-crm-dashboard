@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Glass } from '../components/Glass';
 import { Lock } from '../components/icons';
 import { supabase } from '../lib/supabase';
+import { documentTitle, useTenant } from '../lib/tenant';
 
 type Phase = 'checking' | 'ready' | 'expired' | 'done';
 
@@ -10,11 +11,17 @@ type Phase = 'checking' | 'ready' | 'expired' | 'done';
 // invitee can set a password.
 export function AcceptInvite() {
   const pageRef = useRef<HTMLDivElement>(null);
+  const { config } = useTenant();
+  const { branding } = config;
   const [phase, setPhase] = useState<Phase>('checking');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.title = documentTitle('Accept invite', config);
+  }, [config]);
 
   useEffect(() => {
     let active = true;
@@ -66,8 +73,14 @@ export function AcceptInvite() {
       <Glass radius={22} padding="32px" elasticity={0.18} displacement={90} blur={0.08} tone="clear" mouseContainer={pageRef} measureKey={`${phase}-${error}`}>
         <div className="auth-card in-glass">
           <div className="auth-brand">
-            <img className="auth-logo" src="/brand/keystone-academy.png" alt="Keystone Academy" />
-            <span className="auth-suffix">CRM</span>
+            {branding.logo ? (
+              <>
+                <img className="auth-logo" src={branding.logo} alt={branding.brandName} />
+                <span className="auth-suffix">CRM</span>
+              </>
+            ) : (
+              <span className="auth-brand-name">{branding.brandName}</span>
+            )}
           </div>
 
           {phase === 'checking' ? (
@@ -96,7 +109,7 @@ export function AcceptInvite() {
           {phase === 'ready' ? (
             <>
               <div className="auth-title">Set your password</div>
-              <div className="auth-subtitle">Choose a password for your Keystone CRM account.</div>
+              <div className="auth-subtitle">Choose a password for your account.</div>
               <form onSubmit={onSubmit}>
                 <div className="form-group">
                   <label className="form-label" htmlFor="new-password">Password</label>

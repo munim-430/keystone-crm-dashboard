@@ -132,11 +132,36 @@ one-time `actionLink` for the owner to forward. No email is sent, so it works
 before SMTP is configured. `dryRun: true` validates the payload without creating
 anything. The route is still gated by the shared password until ticket 04.
 
+## Tenant configuration and branding
+
+`GET /api/tenant/config` is the one contract the React shell, sign-in card,
+directory page and 58-page overlay read a tenant from. No tenant id, brand name
+or logo path is hardcoded in the endpoint or the surfaces.
+
+| Caller | Result |
+| --- | --- |
+| `Authorization: Bearer <access token>` | The tenant on the caller's membership. `?slug` is ignored, so a member of tenant B cannot ask for tenant A. Invalid token: 401. No usable membership: 403. |
+| Legacy `ks_session` cookie | The deployment tenant: `TENANT_SLUG` if set, otherwise the single `status = 'active'` tenant. Several active tenants and no slug: 503 rather than a guess. |
+| Signed out with `?slug=` | Branding only: name, brandName, legalName, logo, mark, colours and the document title. Corridors, fees and contact details are never returned. Unknown or suspended slug: 404. |
+| Anything else | 401. |
+
+Branding, corridors, fees and contact details come from `tenants.settings`, so a
+change appears on reload without a rebuild. Missing settings render a neutral
+`CRM` with no logo, never another tenant's brand.
+
+The endpoint reads with the server-only service-role client. Ticket 05's RLS
+matrix is authored but not applied, so this is the only path that works for a
+shared-password session today; the token path verifies the account with Supabase
+Auth and reads that account's membership before touching the tenant. Set
+`SUPABASE_SERVICE_ROLE_KEY` on the server. `VITE_TENANT_SLUG` tells the signed-out
+sign-in card which tenant's public branding to request; without it the card
+keeps the neutral fallback.
+
 ## Run it locally
 
 ```bash
 npm install
-cp .env.example .env.local   # then set DASHBOARD_PASSWORD
+cp .env.example .env.local   # set DASHBOARD_PASSWORD and SUPABASE_SERVICE_ROLE_KEY
 npm run dev                  # builds the 58 pages, then http://localhost:5173
 ```
 
@@ -156,7 +181,9 @@ npm run preview  # serve the built app, including the sign-in API
 
 1. In Vercel, choose **Add New → Project** and import this repository.
 2. Leave the detected settings as they are (framework Vite, output `dist`).
-3. Under **Environment Variables**, add `DASHBOARD_PASSWORD` with the password.
+3. Under **Environment Variables**, add `DASHBOARD_PASSWORD` with the password,
+   `SUPABASE_SERVICE_ROLE_KEY` (server only), `TENANT_SLUG` for the deployment
+   tenant and `VITE_TENANT_SLUG` with the same slug for the sign-in card.
 4. Deploy.
 
 `vercel.json` already routes every page to the app and leaves `/api/*` to the
@@ -198,12 +225,17 @@ never in the repository or in the browser code.
 
 ## Branding
 
-The Keystone Academy lockup lives in `public/brand/`: the full logo
-(`keystone-academy.png`), the plane mark used in the sidebar
-(`keystone-mark.png`) and the favicon. The supplied artwork is a raster image;
-an SVG would be sharper at every size. It reads "Keystone Academy" while the
-CRM's operating entity is Keystone Overseas — confirm which name should appear
-before this goes to clients.
+Branding is tenant data, not source code. `tenants.settings` holds `brandName`,
+`legalName`, `logo`, `mark`, `favicon` and `primaryColor`; the React shell,
+sign-in card, directory page and 58-page overlay render it from
+`GET /api/tenant/config`. The files in `public/brand/` are the current tenant's
+assets, referenced from that tenant's settings row. A different tenant supplies
+different paths and nothing in the build changes.
+
+The supplied artwork is a raster image; an SVG would be sharper at every size.
+It reads "Keystone Academy" while the CRM's operating entity is Keystone
+Overseas — confirm which name belongs in `settings.brandName` before this goes
+to clients.
 
 ## Credits
 

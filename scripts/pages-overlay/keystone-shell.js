@@ -1,5 +1,7 @@
-// Keystone overlay for the Gentelella pages: branding, sidebar links, the
+// Tenant overlay for the Gentelella pages: branding, sidebar links, the
 // placeholder-data badge and sign-out. Runs after the template's shell exists.
+// Branding comes from /api/tenant/config so a tenant's name and logo change
+// without rebuilding these pages.
 (function () {
   var ICONS = {
     dashboard: '<svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="4" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="10" width="7" height="11" rx="1.5"/></svg>',
@@ -16,18 +18,133 @@
     return node;
   }
 
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function str(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  function brandName() {
+    return tenantConfig.branding.brandName || 'CRM';
+  }
+
+  // The neutral default. A tenant without settings gets "CRM" and no logo, so
+  // no customer's brand leaks into another deployment.
+  var DEFAULT_TENANT = {
+    slug: '',
+    name: '',
+    branding: { brandName: 'CRM', legalName: '', logo: null, mark: null, favicon: null, primaryColor: null },
+    title: 'CRM',
+    fees: null,
+  };
+  var tenantConfig = DEFAULT_TENANT;
+
+  function normalizeTenant(body) {
+    var tenant = body && body.tenant ? body.tenant : {};
+    var branding = body && body.branding ? body.branding : {};
+    var brandName = str(branding.brandName) || str(branding.legalName) || str(tenant.name) || 'CRM';
+    return {
+      slug: str(tenant.slug),
+      name: str(tenant.name),
+      branding: {
+        brandName: brandName,
+        legalName: str(branding.legalName) || str(tenant.name),
+        logo: str(branding.logo) || null,
+        mark: str(branding.mark) || null,
+        favicon: str(branding.favicon) || null,
+        primaryColor: str(branding.primaryColor) || null,
+      },
+      title: str(body && body.title) || (brandName === 'CRM' || /(^|\s)CRM$/i.test(brandName) ? brandName : brandName + ' CRM'),
+      fees: body && body.fees ? body.fees : null,
+    };
+  }
+
+  // One config request per page. keystone-data.js reads the same promise
+  // instead of querying tenants again.
+  var tenantReady = fetch('/api/tenant/config', { credentials: 'same-origin', cache: 'no-store' })
+    .then(function (response) {
+      if (!response.ok) throw new Error('Tenant config ' + response.status);
+      return response.json();
+    })
+    .then(function (body) {
+      tenantConfig = normalizeTenant(body);
+      return tenantConfig;
+    })
+    .catch(function () { return tenantConfig; });
+
+  window.KeystoneTenant = {
+    ready: tenantReady,
+    config: function () { return tenantConfig; },
+    title: function () { return tenantConfig.title || 'CRM'; },
+    brandName: function () { return tenantConfig.branding.brandName || 'CRM'; },
+  };
+
   function brand() {
-    var icon = document.querySelector('.sidebar-brand .brand-icon');
-    if (icon) icon.outerHTML = '<img class="ks-brand-mark" src="/brand/keystone-mark.png" alt="">';
+    var branding = tenantConfig.branding;
+    var label = tenantConfig.title || branding.brandName || 'CRM';
+
+    var mark = document.querySelector('.sidebar-brand .ks-brand-mark');
+    if (!mark) {
+      var template = document.querySelector('.sidebar-brand .brand-icon');
+      if (template) {
+        mark = document.createElement('span');
+        mark.className = 'ks-brand-mark';
+        template.replaceWith(mark);
+      }
+    }
+    if (mark) {
+      if (branding.mark) {
+        mark.className = 'ks-brand-mark';
+        mark.innerHTML = '<img class="ks-brand-img" src="' + esc(branding.mark) + '" alt="">';
+      } else {
+        mark.className = 'ks-brand-mark ks-brand-letter';
+        mark.textContent = (branding.brandName || 'C').charAt(0).toUpperCase();
+      }
+    }
+
     var name = document.querySelector('.sidebar-brand .brand-name');
-    if (name) name.innerHTML = 'Keystone <small>CRM</small>';
+    if (name) name.textContent = branding.brandName;
+
+    var dirMark = document.querySelector('.dir-brand [data-tenant-mark]');
+    if (dirMark) dirMark.innerHTML = branding.mark ? '<img src="' + esc(branding.mark) + '" alt="">' : '';
+    var dirName = document.querySelector('.dir-brand [data-tenant-name]');
+    if (dirName) dirName.textContent = branding.brandName;
+
+    var navLabel = document.querySelector('.ks-nav-group .nav-label');
+    if (navLabel) navLabel.textContent = label;
+
+    var home = document.querySelector('.ks-home');
+    if (home) home.textContent = '← ' + label;
+
+    var docs = document.querySelector('.tb-docs');
+    if (docs) docs.title = label + ' dashboard';
+
+    var iconHref = branding.favicon || branding.logo || branding.mark;
+    var favicon = document.querySelector('link[rel="icon"]');
+    if (!favicon) {
+      favicon = document.createElement('link');
+      favicon.rel = 'icon';
+      document.head.appendChild(favicon);
+    }
+    favicon.href = iconHref || 'data:,';
+
+    if (branding.primaryColor) {
+      var root = document.documentElement;
+      root.style.setProperty('--primary', branding.primaryColor);
+      root.style.setProperty('--primary-lt', 'color-mix(in srgb, ' + branding.primaryColor + ' 8%, transparent)');
+      root.style.setProperty('--primary-dk', 'color-mix(in srgb, ' + branding.primaryColor + ' 78%, #000)');
+    }
   }
 
   function navGroup() {
     var nav = document.querySelector('.sidebar-nav');
     if (!nav || nav.querySelector('.ks-nav-group')) return;
     var group = el('div', 'nav-group ks-nav-group');
-    group.appendChild(el('div', 'nav-label', 'Keystone CRM'));
+    group.appendChild(el('div', 'nav-label', esc(tenantConfig.title || 'CRM')));
     var links = [
       { href: '/', icon: ICONS.dashboard, text: 'Dashboard' },
       { href: '/centers', icon: ICONS.centers, text: 'Centers' },
@@ -57,7 +174,7 @@
     var docs = document.querySelector('.tb-docs');
     if (docs) {
       docs.href = '/';
-      docs.title = 'Keystone CRM dashboard';
+      docs.title = (tenantConfig.title || 'CRM') + ' dashboard';
       docs.innerHTML = ICONS.crm + '<span>CRM</span>';
     }
     var right = document.querySelector('.topbar-right');
@@ -67,7 +184,7 @@
     if (!placeholder && !live) return;
     var mark = el('span', placeholder ? 'ks-badge ks-mark' : 'ks-live-mark ks-mark', placeholder ? 'Placeholder data' : 'Live data');
     if (placeholder) {
-      mark.title = 'Template content. Not Keystone records. Will be replaced by live data module by module.';
+      mark.title = 'Template content. Not tenant records. Will be replaced by live data module by module.';
     } else {
       mark.title = 'Read from Supabase';
     }
@@ -90,7 +207,7 @@
   function standalone() {
     if (document.querySelector('.sidebar')) return;
     if (document.querySelector('.ks-home')) return;
-    var home = el('a', 'ks-home', '← Keystone CRM');
+    var home = el('a', 'ks-home', '← ' + esc(tenantConfig.title || 'CRM'));
     home.href = '/';
     home.style.cssText = 'position:fixed;top:14px;left:16px;z-index:2000;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;background:var(--bg-surface,#fff);border:1px solid var(--border-color,#e6e7eb);color:var(--text,#1e2633);font:600 12px/1 var(--font,sans-serif);text-decoration:none;box-shadow:0 2px 8px rgba(15,23,42,.08)';
     document.body.appendChild(home);
@@ -168,7 +285,7 @@
   }
 
   function bellPanel(trigger) {
-    openPanel(trigger, '<div class="panel-content"><div class="panel-header"><span class="panel-title">Keystone alerts</span><span class="panel-badge">Loading</span></div><div class="panel-list"><div class="panel-row"><span class="panel-body"><span class="panel-text">Reading centers…</span></span></div></div></div>');
+    openPanel(trigger, '<div class="panel-content"><div class="panel-header"><span class="panel-title">' + esc(brandName()) + ' alerts</span><span class="panel-badge">Loading</span></div><div class="panel-list"><div class="panel-row"><span class="panel-body"><span class="panel-text">Reading centers…</span></span></div></div></div>');
     loadAlerts().then(function (c) {
       var panel = document.querySelector('.ks-panel');
       if (!panel) return;
@@ -179,7 +296,7 @@
         c.new ? { href: '/centers?status=new', tone: 'alert', icon: '!', from: c.new + ' centers not called', text: 'No call outcome recorded yet', time: 'Not called' } : null,
         c.rejected ? { href: '/centers?status=rejected', tone: 'alert', icon: '×', from: c.rejected + ' rejected', text: 'Closed after a call', time: 'Rejected' } : null,
       ].filter(Boolean);
-      panel.innerHTML = '<div class="panel-content"><div class="panel-header"><span class="panel-title">Keystone alerts</span><span class="panel-badge">' + items.length + ' live</span></div>' +
+      panel.innerHTML = '<div class="panel-content"><div class="panel-header"><span class="panel-title">' + esc(brandName()) + ' alerts</span><span class="panel-badge">' + items.length + ' live</span></div>' +
         '<div class="panel-list">' + (items.length ? rowsHtml(items) : '<div class="panel-row"><span class="panel-body"><span class="panel-text">Nothing needs attention.</span></span></div>') +
         '</div><div class="panel-footer"><a class="panel-link" href="/pages/production/notifications.html">Open the alerts page</a></div></div>';
     });
@@ -286,13 +403,14 @@
       var next = TABLES_SUB[link.textContent.trim()];
       if (next) link.textContent = next;
     });
-    // Template marketing badges ("Hot", "New", "3") are not Keystone counts.
+    // Template marketing badges ("Hot", "New", "3") are not tenant counts.
     document.querySelectorAll('.sidebar-nav .badge').forEach(function (b) { b.remove(); });
     var active = document.querySelector('.nav-sublink.active') || document.querySelector('.nav-link.active');
     var path = location.pathname.split('/').pop();
+    var brandTitle = tenantConfig.title || 'CRM';
     var FALLBACK = { 'e_commerce.html': 'Services', 'product_detail.html': 'Service detail', 'order_detail.html': 'File detail', 'project_detail.html': 'Employer detail', 'index.html': 'Dashboard' };
     if (!active && FALLBACK[path]) {
-      document.title = FALLBACK[path] + ' | Keystone CRM';
+      document.title = FALLBACK[path] + ' | ' + brandTitle;
       var crumb = document.querySelector('.breadcrumb');
       if (crumb) crumb.innerHTML = '<a href="/">Home</a><span class="sep">›</span><span class="current">' + FALLBACK[path] + '</span>';
       return;
@@ -301,9 +419,12 @@
       var name = active.textContent.replace(/\s+/g, ' ').trim();
       var crumb = document.querySelector('.breadcrumb');
       if (crumb) crumb.innerHTML = '<a href="/">Home</a><span class="sep">›</span><span class="current">' + name + '</span>';
-      document.title = name + ' | Keystone CRM';
+      document.title = name + ' | ' + brandTitle;
     } else {
-      document.title = document.title.replace('Gentelella 2026 — Free admin template', 'Keystone CRM').replace('Gentelella 2026 v4', 'Keystone CRM');
+      document.title = document.title
+        .replace('Gentelella 2026 — Free admin template', brandTitle)
+        .replace('Gentelella 2026 v4', brandTitle)
+        .replace(/\|\s*CRM\s*$/, '| ' + brandTitle);
     }
   }
 
@@ -317,6 +438,12 @@
     takeoverPanels();
     var tbAvatar = document.querySelector('.tb-avatar');
     if (tbAvatar) tbAvatar.textContent = 'H';
+    // Apply the tenant's own name and logo once the configuration answers. If
+    // it does not, the neutral lockup above stays.
+    tenantReady.then(function () {
+      brand();
+      labels();
+    });
     // Gentelella's own dashboard is replaced by the React dashboard.
     if (/\/pages\/production\/index\.html$/.test(location.pathname)) {
       location.replace('/');

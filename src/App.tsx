@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { checkSession, loadSessionContext, logout, signOutAccount, type SessionContext } from './lib/auth';
 import { SUPABASE_AUTH } from './lib/authMode';
 import { supabase } from './lib/supabase';
+import { documentTitle, TenantProvider, useTenant } from './lib/tenant';
 import { Glass } from './components/Glass';
 import { DataProvider } from './lib/store';
 import { Centers, centersBreadcrumb } from './pages/Centers';
@@ -16,11 +17,12 @@ type Auth = 'checking' | 'in' | 'out' | 'forbidden';
 function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: string; role: string; initial: string } }) {
   const location = useLocation();
   const [params] = useSearchParams();
+  const { config } = useTenant();
   const breadcrumb = location.pathname === '/centers' ? centersBreadcrumb(params) : ['Home', 'Dashboard'];
 
   useEffect(() => {
-    document.title = `${breadcrumb[breadcrumb.length - 1]} | Keystone CRM`;
-  }, [breadcrumb]);
+    document.title = documentTitle(breadcrumb[breadcrumb.length - 1], config);
+  }, [breadcrumb, config]);
 
   return (
     <Shell breadcrumb={breadcrumb} onSignOut={onSignOut} user={user}>
@@ -94,11 +96,15 @@ export function App() {
     setAuth('out');
   }, []);
 
-  if (location.pathname === '/accept-invite') return <AcceptInvite />;
-  if (auth === 'checking') return <div className="boot" role="status" aria-label="Loading" />;
-  if (auth === 'out') return <Login onSuccess={() => void onSignedIn()} />;
-  if (auth === 'forbidden') {
-    return (
+  let content: ReactNode;
+  if (location.pathname === '/accept-invite') {
+    content = <AcceptInvite />;
+  } else if (auth === 'checking') {
+    content = <div className="boot" role="status" aria-label="Loading" />;
+  } else if (auth === 'out') {
+    content = <Login onSuccess={() => void onSignedIn()} />;
+  } else if (auth === 'forbidden') {
+    content = (
       <div className="auth-page auth-glass" data-theme="dark">
         <Glass radius={22} padding="32px" tone="clear" measureKey="forbidden">
           <div className="auth-card in-glass">
@@ -111,10 +117,17 @@ export function App() {
         </Glass>
       </div>
     );
+  } else {
+    content = (
+      <DataProvider>
+        <Pages onSignOut={() => void onSignOut()} user={shellUser(session)} />
+      </DataProvider>
+    );
   }
+
   return (
-    <DataProvider>
-      <Pages onSignOut={() => void onSignOut()} user={shellUser(session)} />
-    </DataProvider>
+    <TenantProvider ready={auth !== 'checking'} authenticated={auth === 'in' || auth === 'forbidden'}>
+      {content}
+    </TenantProvider>
   );
 }

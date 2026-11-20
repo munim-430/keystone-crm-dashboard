@@ -94,8 +94,8 @@ async function writeDirectoryPage() {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>Admin pages | Keystone CRM</title>
-<link rel="icon" href="/brand/favicon.png" type="image/png">
+<title>Admin pages | CRM</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/pages/assets/${css}">
 <link rel="stylesheet" href="/pages/keystone-pages.css">
 <script>(function(){try{var t=localStorage.getItem('theme');var d=window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.setAttribute('data-theme',t||(d?'dark':'light'));}catch(e){}})();</script>
@@ -115,8 +115,11 @@ async function writeDirectoryPage() {
   .dir-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
   .dir-brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; color: var(--text); }
   .dir-brand img { width: 34px; height: 34px; object-fit: contain; background: #fff; border-radius: 7px; padding: 2px; }
+  .dir-brand [data-tenant-mark]:empty { display: none; }
+  .dir-brand [data-tenant-mark] { display: inline-flex; align-items: center; }
   .dir-brand span { font-size: 15px; font-weight: 600; }
   .dir-brand b { font-weight: 700; letter-spacing: .2px; }
+  .dir-brand-suffix { color: var(--text-muted); font-weight: 500 !important; }
   .dir-head a { color: var(--primary); font-weight: 600; font-size: 13px; }
   .dir-lede { color: var(--text-muted); font-size: 13px; margin: -12px 0 28px; }
   .dir-group { margin-bottom: 26px; }
@@ -136,10 +139,10 @@ ${shell.topbar}
 <div class="page-wrapper">
 <div class="dir-wrap">
   <div class="dir-head">
-    <div class="dir-brand"><img src="/brand/keystone-mark.png" alt=""><span>Keystone <b>ACADEMY</b> — admin pages</span></div>
+    <div class="dir-brand"><span data-tenant-mark></span><span data-tenant-name>CRM</span><span class="dir-brand-suffix">— admin pages</span></div>
     <a href="/">← Back to the dashboard</a>
   </div>
-  <p class="dir-lede">All 58 Gentelella pages: the ${PAGES.reduce((n, [, items]) => n + items.length, 0)} below plus the CRM dashboard. <strong>Live</strong> pages read Keystone records; <strong>Placeholder data</strong> pages read seeded <code>ks_*</code> rows that you can delete; <strong>Static</strong> pages hold no data.</p>
+  <p class="dir-lede">All 58 Gentelella pages: the ${PAGES.reduce((n, [, items]) => n + items.length, 0)} below plus the CRM dashboard. <strong>Live</strong> pages read tenant records; <strong>Placeholder data</strong> pages read seeded <code>ks_*</code> rows that you can delete; <strong>Static</strong> pages hold no data.</p>
   ${groups}
 </div>
 </div>
@@ -166,7 +169,9 @@ function postProcess() {
     // No service worker: these pages are behind a login and must never serve a
     // cached copy of the shell after a deploy.
     html = html.replace(/<html\b/i, '<html data-sw="off"');
-    html = html.replace(/<link rel="icon"[^>]*>/i, '<link rel="icon" href="/brand/favicon.png" type="image/png">');
+    // The tenant's favicon replaces this at runtime; the empty data URI keeps
+    // the template's own icon out of the tab in the meantime.
+    html = html.replace(/<link rel="icon"[^>]*>/i, '<link rel="icon" href="data:,">');
     // Fonts are bundled; drop the template's Google Fonts requests.
     html = html.replace(/<link rel="preconnect"[^>]*>\s*/gi, '');
     html = html.replace(/<link[^>]+fonts\.googleapis\.com[^>]*>\s*/gi, '');

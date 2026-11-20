@@ -1,17 +1,24 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Glass } from '../components/Glass';
 import { Lock, Mail } from '../components/icons';
 import { login, signInWithAccount } from '../lib/auth';
 import { SUPABASE_AUTH } from '../lib/authMode';
+import { documentTitle, useTenant } from '../lib/tenant';
 
 export function Login({ onSuccess }: { onSuccess: () => void }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const [params] = useSearchParams();
+  const { config } = useTenant();
+  const { branding } = config;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.title = documentTitle('Sign in', config);
+  }, [config]);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -41,8 +48,14 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
       <Glass radius={22} padding="32px" elasticity={0.18} displacement={90} blur={0.08} tone="clear" mouseContainer={pageRef} measureKey={error}>
         <div className="auth-card in-glass">
           <div className="auth-brand">
-            <img className="auth-logo" src="/brand/keystone-academy.png" alt="Keystone Academy" />
-            <span className="auth-suffix">CRM</span>
+            {branding.logo ? (
+              <>
+                <img className="auth-logo" src={branding.logo} alt={branding.brandName} />
+                <span className="auth-suffix">CRM</span>
+              </>
+            ) : (
+              <span className="auth-brand-name">{branding.brandName}</span>
+            )}
           </div>
 
           <div className="auth-title">Welcome back</div>

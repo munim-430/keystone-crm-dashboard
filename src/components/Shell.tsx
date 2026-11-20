@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { STATUS_META, statusCounts } from '../lib/data';
 import { useData } from '../lib/store';
+import { useTenant } from '../lib/tenant';
 import { toggleTheme, useTheme } from '../lib/theme';
 import type { Status } from '../lib/types';
 import { Glass } from './Glass';
@@ -47,6 +48,7 @@ interface ShellProps {
 }
 
 export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellProps) {
+  const { config } = useTenant();
   const desktop = useMediaQuery(DESKTOP);
   const [rail, setRail] = useState(() => {
     try { return localStorage.getItem(RAIL_KEY) === '1'; } catch { return false; }
@@ -86,7 +88,7 @@ export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellPr
       <main className="main">
         {children}
         <footer className="footer">
-          <span>Keystone Overseas — B2B outreach dashboard</span>
+          <span>{config.branding.legalName || config.branding.brandName} — B2B outreach dashboard</span>
           <span>
             Built on <a href="https://github.com/ColorlibHQ/gentelella" target="_blank" rel="noopener noreferrer">Gentelella</a> ·{' '}
             <a href="https://github.com/ColorlibHQ/gentelella/blob/master/LICENSE.txt" target="_blank" rel="noopener noreferrer">MIT</a>
@@ -99,6 +101,9 @@ export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellPr
 
 function Sidebar({ open, rail, onSignOut, user }: { open: boolean; rail: boolean; onSignOut: () => void; user: ShellUser }) {
   const { snapshot } = useData();
+  const { config } = useTenant();
+  const brand = config.branding;
+  const brandInitial = brand.brandName.trim().charAt(0).toUpperCase() || 'C';
   const location = useLocation();
   const [params] = useSearchParams();
   const onCenters = location.pathname === '/centers';
@@ -120,8 +125,12 @@ function Sidebar({ open, rail, onSignOut, user }: { open: boolean; rail: boolean
   return (
     <aside className={`sidebar${open ? ' open' : ''}`} id="sidebar" aria-label="Primary navigation">
       <div className="sidebar-brand">
-        <img className="brand-mark" src="/brand/keystone-mark.png" alt="" aria-hidden="true" />
-        <div className="brand-name">Keystone <small>CRM</small></div>
+        {brand.mark ? (
+          <img className="brand-mark" src={brand.mark} alt="" aria-hidden="true" />
+        ) : (
+          <span className="brand-mark brand-mark-fallback" aria-hidden="true">{brandInitial}</span>
+        )}
+        <div className="brand-name">{brand.brandName}</div>
       </div>
       <nav className="sidebar-nav">
         <div className="nav-group">

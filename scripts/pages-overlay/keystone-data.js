@@ -176,7 +176,8 @@
 
   function money(value, currency) {
     var n = Number(value || 0);
-    return (currency === 'BDT' || !currency ? '৳' : currency + ' ') + n.toLocaleString('en-US');
+    if (currency === 'BDT') return '৳' + n.toLocaleString('en-US');
+    return (currency ? currency + ' ' : '') + n.toLocaleString('en-US');
   }
   function stageChip(stage) {
     var map = { lead: 'blue', application: 'yellow', offer: 'green', visa: 'green', enrolled: 'green', cancelled: 'red' };
@@ -411,9 +412,11 @@
         d.services.slice(1, 7).map(function (x) { return '<div class="toggle-row"><div><div class="label">' + esc(x.name) + '</div></div><span class="card-subtitle">' + esc(x.corridor) + '</span></div>'; }).join('') +
         '</div></div></div>';
     },
-    pricing: function (d) {
+    pricing: function (d, tenant) {
+      var currency = tenant && tenant.fees && tenant.fees.currency ? tenant.fees.currency : '';
+      var note = currency ? 'Fees in ' + esc(currency) + '. Stage 2 is charged on visa success.' : 'Stage 2 is charged on visa success.';
       return pageHeader('Candidates & fees', 'Fee schedule') +
-        '<div class="card"><div class="card-header"><div><div class="card-title">Stage 1 and Stage 2 by corridor</div><div class="card-subtitle">Fees in BDT. Stage 2 is charged on visa success.</div></div></div>' +
+        '<div class="card"><div class="card-header"><div><div class="card-title">Stage 1 and Stage 2 by corridor</div><div class="card-subtitle">' + note + '</div></div></div>' +
         '<div class="table-responsive"><table class="table"><thead><tr><th>Service</th><th>Corridor</th><th>Stage 1</th><th>Stage 2</th><th>Total</th><th>Status</th></tr></thead><tbody>' +
         d.services.map(function (s) {
           return '<tr><td class="cell-strong">' + esc(s.name) + '</td><td>' + esc(s.corridor) + '</td><td>' + money(s.stage1_fee, s.currency) + '</td><td>' +
@@ -518,8 +521,11 @@
     if (!wrapper) return;
     document.documentElement.setAttribute('data-ks-loading', '1');
     try {
+      // The shell's single tenant request serves this module too; no second
+      // tenants query from the page overlay.
+      var tenant = window.KeystoneTenant ? await window.KeystoneTenant.ready : null;
       var data = await load();
-      wrapper.innerHTML = fn(data);
+      wrapper.innerHTML = fn(data, tenant);
       if (LIVE_PAGES[page]) {
         document.body.removeAttribute('data-keystone-placeholder');
         var badge = document.querySelector('.ks-badge');

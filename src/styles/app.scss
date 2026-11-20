@@ -272,7 +272,26 @@ select.form-control.dt-district { width: 190px; height: 32px; font-size: 13px; }
   flex-shrink: 0;
 }
 
+// A tenant without a logo gets a letter tile in its own colour, not an asset
+// borrowed from another tenant.
+.brand-mark-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 0;
+}
+
 .auth-brand { gap: 8px; }
+.auth-brand-name {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  color: rgba(255, 255, 255, 0.94);
+}
 .auth-logo { width: 196px; height: auto; background: #fff; border-radius: 10px; padding: 6px 10px; }
 .auth-suffix {
   font-size: 10px;
