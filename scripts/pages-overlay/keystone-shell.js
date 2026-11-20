@@ -101,6 +101,140 @@
     }
   }
 
+  var SUPABASE_URL = 'https://myuvhvmdftaxvdhrwwmu.supabase.co';
+  var SUPABASE_KEY = '__SUPABASE_KEY__';
+  var alertsPromise = null;
+  var threadsPromise = null;
+
+  function rest(path) {
+    return fetch(SUPABASE_URL + '/rest/v1/' + path, {
+      headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY },
+    }).then(function (r) { if (!r.ok) throw new Error('Supabase ' + r.status); return r.json(); });
+  }
+
+  function loadAlerts() {
+    if (!alertsPromise) {
+      alertsPromise = rest('b2b_partners?select=status&limit=1000').then(function (rows) {
+        var c = { eager: 0, follow_up: 0, cold: 0, rejected: 0, new: 0, total: rows.length };
+        rows.forEach(function (r) { var s = String(r.status || 'new').toLowerCase(); if (s === 'followup') s = 'follow_up'; if (s === 'hot') s = 'eager'; if (c[s] == null) s = 'new'; c[s]++; });
+        return c;
+      }).catch(function () { return null; });
+    }
+    return alertsPromise;
+  }
+
+  function loadThreads() {
+    if (!threadsPromise) {
+      threadsPromise = rest('ks_outreach_messages?select=thread_key,center_name,body,channel,sent_at&order=sent_at.desc&limit=40').then(function (rows) {
+        var seen = {}, out = [];
+        rows.forEach(function (m) { if (seen[m.thread_key]) return; seen[m.thread_key] = 1; out.push(m); });
+        return out.slice(0, 5);
+      }).catch(function () { return []; });
+    }
+    return threadsPromise;
+  }
+
+  function closePanel() {
+    var panel = document.querySelector('.ks-panel');
+    if (panel) panel.remove();
+    document.removeEventListener('mousedown', onOutside, true);
+    document.removeEventListener('keydown', onPanelKey, true);
+  }
+  function onOutside(e) { var p = document.querySelector('.ks-panel'); if (p && !p.contains(e.target)) closePanel(); }
+  function onPanelKey(e) { if (e.key === 'Escape') closePanel(); }
+
+  function openPanel(trigger, html, width) {
+    closePanel();
+    var panel = el('div', 'menu-popover menu-panel ks-panel');
+    panel.style.width = (width || 340) + 'px';
+    panel.innerHTML = html;
+    document.body.appendChild(panel);
+    var r = trigger.getBoundingClientRect();
+    var top = r.bottom + 6;
+    if (top + panel.offsetHeight > window.innerHeight - 8) top = r.top - panel.offsetHeight - 6;
+    panel.style.top = Math.max(8, Math.round(top)) + 'px';
+    panel.style.left = Math.max(8, Math.round(r.right - panel.offsetWidth)) + 'px';
+    setTimeout(function () { document.addEventListener('mousedown', onOutside, true); }, 0);
+    document.addEventListener('keydown', onPanelKey, true);
+    return panel;
+  }
+
+  function rowsHtml(items) {
+    return items.map(function (i) {
+      return '<a class="panel-row" href="' + i.href + '"><span class="panel-icon panel-icon-' + (i.tone || 'info') + '">' + (i.icon || '') +
+        '</span><span class="panel-body"><span class="panel-from">' + i.from + '</span><span class="panel-text">' + i.text +
+        '</span></span><span class="panel-time">' + (i.time || '') + '</span></a>';
+    }).join('');
+  }
+
+  function bellPanel(trigger) {
+    openPanel(trigger, '<div class="panel-content"><div class="panel-header"><span class="panel-title">Keystone alerts</span><span class="panel-badge">Loading</span></div><div class="panel-list"><div class="panel-row"><span class="panel-body"><span class="panel-text">Reading centers…</span></span></div></div></div>');
+    loadAlerts().then(function (c) {
+      var panel = document.querySelector('.ks-panel');
+      if (!panel) return;
+      if (!c) { panel.querySelector('.panel-list').innerHTML = '<div class="panel-row"><span class="panel-body"><span class="panel-text">Could not load alerts.</span></span></div>'; return; }
+      var items = [
+        c.eager ? { href: '/centers?status=eager', tone: 'task', icon: '✓', from: c.eager + ' eager centers', text: 'Ready for a partnership proposal', time: 'Eager' } : null,
+        c.follow_up ? { href: '/centers?status=follow_up', tone: 'info', icon: '↻', from: c.follow_up + ' follow-ups waiting', text: 'Asked to be called back', time: 'Follow-up' } : null,
+        c.new ? { href: '/centers?status=new', tone: 'alert', icon: '!', from: c.new + ' centers not called', text: 'No call outcome recorded yet', time: 'Not called' } : null,
+        c.rejected ? { href: '/centers?status=rejected', tone: 'alert', icon: '×', from: c.rejected + ' rejected', text: 'Closed after a call', time: 'Rejected' } : null,
+      ].filter(Boolean);
+      panel.innerHTML = '<div class="panel-content"><div class="panel-header"><span class="panel-title">Keystone alerts</span><span class="panel-badge">' + items.length + ' live</span></div>' +
+        '<div class="panel-list">' + (items.length ? rowsHtml(items) : '<div class="panel-row"><span class="panel-body"><span class="panel-text">Nothing needs attention.</span></span></div>') +
+        '</div><div class="panel-footer"><a class="panel-link" href="/pages/production/notifications.html">Open the alerts page</a></div></div>';
+    });
+    return true;
+  }
+
+  function mailPanel(trigger) {
+    openPanel(trigger, '<div class="panel-content"><div class="panel-header"><span class="panel-title">Message log</span><span class="panel-badge">Loading</span></div><div class="panel-list"><div class="panel-row"><span class="panel-body"><span class="panel-text">Reading messages…</span></span></div></div></div>');
+    loadThreads().then(function (threads) {
+      var panel = document.querySelector('.ks-panel');
+      if (!panel) return;
+      var items = threads.map(function (m) {
+        return { href: '/pages/production/chat.html', tone: 'info', icon: m.channel === 'call' ? '☎' : m.channel === 'email' ? '✉' : '💬', from: m.center_name, text: m.body, time: new Date(m.sent_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) };
+      });
+      panel.innerHTML = '<div class="panel-content"><div class="panel-header"><span class="panel-title">Message log</span><span class="panel-badge">Placeholder data</span></div>' +
+        '<div class="panel-list">' + (items.length ? rowsHtml(items) : '<div class="panel-row"><span class="panel-body"><span class="panel-text">No messages yet.</span></span></div>') +
+        '</div><div class="panel-footer"><a class="panel-link" href="/pages/production/inbox.html">Open the message log</a></div></div>';
+    });
+    return true;
+  }
+
+  function accountMenu(trigger) {
+    openPanel(trigger, '<button class="menu-item" type="button" data-go="/">Dashboard</button>' +
+      '<button class="menu-item" type="button" data-go="/centers">Centers</button>' +
+      '<button class="menu-item" type="button" data-go="/pages/">All admin pages</button>' +
+      '<div class="menu-separator"></div>' +
+      '<button class="menu-item" type="button" data-go="/pages/production/profile.html">Profile</button>' +
+      '<button class="menu-item" type="button" data-go="/pages/production/settings.html">Settings</button>' +
+      '<div class="menu-separator"></div>' +
+      '<button class="menu-item" type="button" data-signout>Sign out</button>', 200);
+    var panel = document.querySelector('.ks-panel');
+    panel.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { location.href = b.getAttribute('data-go'); }); });
+    panel.querySelector('[data-signout]').addEventListener('click', function () {
+      fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).then(function () { location.replace('/'); }).catch(function () { location.replace('/'); });
+    });
+    return true;
+  }
+
+  // Take over the template's fabricated topbar panels and menus.
+  function takeoverPanels() {
+    function bind(selector, handler) {
+      document.querySelectorAll(selector).forEach(function (node) {
+        node.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          handler(node);
+        }, true);
+      });
+    }
+    bind('.tb-notifications', bellPanel);
+    bind('.tb-messages', mailPanel);
+    bind('.tb-avatar', accountMenu);
+    bind('.sidebar-user .more-btn', accountMenu);
+  }
+
   // The template's own domains are renamed to what these pages now hold.
   var LABELS = {
     'e_commerce.html': 'Services',
@@ -152,6 +286,8 @@
       var next = TABLES_SUB[link.textContent.trim()];
       if (next) link.textContent = next;
     });
+    // Template marketing badges ("Hot", "New", "3") are not Keystone counts.
+    document.querySelectorAll('.sidebar-nav .badge').forEach(function (b) { b.remove(); });
     var active = document.querySelector('.nav-sublink.active') || document.querySelector('.nav-link.active');
     var path = location.pathname.split('/').pop();
     var FALLBACK = { 'e_commerce.html': 'Services', 'product_detail.html': 'Service detail', 'order_detail.html': 'File detail', 'project_detail.html': 'Employer detail', 'index.html': 'Dashboard' };
@@ -178,6 +314,9 @@
     user();
     labels();
     standalone();
+    takeoverPanels();
+    var tbAvatar = document.querySelector('.tb-avatar');
+    if (tbAvatar) tbAvatar.textContent = 'H';
     // Gentelella's own dashboard is replaced by the React dashboard.
     if (/\/pages\/production\/index\.html$/.test(location.pathname)) {
       location.replace('/');
