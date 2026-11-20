@@ -5,7 +5,7 @@ import { useData } from '../lib/store';
 import { toggleTheme, useTheme } from '../lib/theme';
 import type { Status } from '../lib/types';
 import { Glass } from './Glass';
-import { Alert, Bell, Check, Chevron, Dots, Info, Menu, Moon, NavDashboard, NavTables, Search, Sun } from './icons';
+import { Alert, Bell, Check, Chevron, Dots, Info, Menu, Moon, NavDashboard, NavPages, NavTables, Search, Sun } from './icons';
 import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
@@ -133,6 +133,10 @@ function Sidebar({ open, rail, onSignOut }: { open: boolean; rail: boolean; onSi
             <NavDashboard className="icon" width={18} height={18} />
             <span className="nav-text">Dashboard</span>
           </Link>
+          <a className="nav-link" href="/pages/" data-rail-label="All admin pages">
+            <NavPages className="icon" width={18} height={18} />
+            <span className="nav-text">All admin pages</span>
+          </a>
           <div className={`nav-tree${treeOpen ? ' open' : ''}${onCenters ? ' has-active' : ''}`}>
             <button
               type="button"

@@ -13,3 +13,4 @@ docs/screenshots/compare-table.png
 
 # Generated 58-page admin bundle
 public/pages/
+.env*

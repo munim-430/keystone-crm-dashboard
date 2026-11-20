@@ -36,3 +36,5 @@ export const Close = icon('0 0 16 16', 1.5, <path d="M4 4l8 8M12 4l-8 8" />);
 export const Check = icon('0 0 16 16', 1.5, <path d="M3 8l3 3 7-7" />);
 export const Info = icon('0 0 16 16', 1.5, <><circle cx="8" cy="8" r="6" /><path d="M8 5v3M8 11h.01" /></>);
 export const Alert = icon('0 0 16 16', 1.5, <><path d="M8 1l7 13H1L8 1z" /><path d="M8 6v4" /><circle cx="8" cy="12" r="0.5" /></>);
+
+export const NavPages = icon('0 0 24 24', 1.5, <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="4" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="10" width="7" height="11" rx="1.5" /></>);
