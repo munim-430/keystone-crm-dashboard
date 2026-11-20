@@ -1,10 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Glass } from '../components/Glass';
 import { Lock } from '../components/icons';
 import { login } from '../lib/auth';
 
 export function Login({ onSuccess }: { onSuccess: () => void }) {
   const pageRef = useRef<HTMLDivElement>(null);
+  const [params] = useSearchParams();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -16,8 +18,11 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
     setError(null);
     const result = await login(password);
     setBusy(false);
-    if (result.ok) onSuccess();
-    else {
+    if (result.ok) {
+      const next = params.get('next');
+      if (next && next.startsWith('/') && !next.startsWith('//')) window.location.assign(next);
+      else onSuccess();
+    } else {
       setError(result.error ?? 'Sign-in failed.');
       setPassword('');
     }

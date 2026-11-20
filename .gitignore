@@ -10,3 +10,6 @@ dist/
 docs/screenshots/centers.png
 docs/screenshots/center-popup.png
 docs/screenshots/compare-table.png
+
+# Generated 58-page admin bundle
+public/pages/

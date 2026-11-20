@@ -1,0 +1,119 @@
+/* Keystone overlay for the Gentelella pages. Loaded after the template CSS. */
+@font-face {
+  font-family: 'Inter';
+  src: url('/pages/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans Bengali';
+  src: url('/pages/fonts/noto-bengali-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Noto Sans Bengali';
+  src: url('/pages/fonts/noto-bengali-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root { --font: 'Inter', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+
+/* The guard resolves before the page is shown, so no dashboard flash to a
+   signed-out visitor. */
+html.ks-auth-pending body { visibility: hidden; }
+
+.ks-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  margin-inline-end: 8px;
+  border-radius: 999px;
+  background: var(--yellow-lt);
+  color: #b45309;
+  border: 1px solid rgba(245, 159, 0, 0.35);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.ks-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--yellow);
+}
+[data-theme='dark'] .ks-badge { color: #fbbf24; }
+
+/* Real-data pages carry no badge; this is a quiet marker for the ones that do. */
+.ks-live-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.ks-live-mark::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-lt);
+}
+
+/* Calendar rendered from call-note dates. */
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-head { font-size: 11px; color: var(--text-muted); text-align: center; padding: 4px 0; }
+.cal-cell { min-height: 62px; border: 1px solid var(--border-color-light); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.cal-cell.muted { background: var(--bg-surface-secondary); border-style: dashed; }
+.cal-cell.has-events { border-color: var(--primary); background: var(--primary-lt); }
+.cal-date { font-size: 11px; color: var(--text-muted); }
+.cal-event { font-size: 10.5px; background: rgba(255,255,255,0.6); color: var(--primary); border-radius: 4px; padding: 2px 4px; }
+[data-theme='dark'] .cal-event { background: rgba(0,0,0,0.25); }
+
+.stat-row { display: flex; align-items: baseline; gap: 8px; }
+
+/* Notification rows reused outside .menu-panel. */
+.panel-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border-bottom: 1px solid var(--border-color-light); background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
+.panel-row:last-child { border-bottom: 0; }
+.panel-row:hover { text-decoration: none; background: var(--bg-surface-secondary); }
+.panel-icon { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.panel-icon-task { background: var(--primary-lt); color: var(--primary); }
+.panel-icon-info { background: var(--blue-lt); color: var(--blue); }
+.panel-icon-alert { background: var(--red-lt); color: var(--red); }
+.panel-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.panel-from { font-size: 13px; font-weight: 600; color: var(--text); }
+.panel-text { font-size: 12px; color: var(--text-muted); }
+
+/* While live data is loading, avoid a flash of the template's sample content. */
+html[data-ks-loading='1'] .page-wrapper { visibility: hidden; }
+
+/* Chat, board, media and invoice renders for the seeded modules. */
+.ks-chat { display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow-y: auto; padding: 4px; }
+.ks-msg { display: flex; flex-direction: column; max-width: 72%; }
+.ks-msg.out { align-self: flex-end; align-items: flex-end; }
+.ks-msg.in { align-self: flex-start; }
+.ks-bubble { padding: 9px 12px; border-radius: 12px; background: var(--bg-surface-secondary); color: var(--text); font-size: 13px; line-height: 1.5; border: 1px solid var(--border-color-light); }
+.ks-msg.out .ks-bubble { background: var(--primary-lt); border-color: rgba(26,187,156,0.35); }
+.ks-meta { font-size: 10.5px; color: var(--text-muted); margin-top: 4px; }
+
+.ks-board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; }
+.ks-col { flex: 0 0 220px; background: var(--bg-surface-secondary); border: 1px solid var(--border-color-light); border-radius: 8px; padding: 8px; }
+.ks-col-head { font-size: 12px; font-weight: 600; color: var(--text); display: flex; justify-content: space-between; padding: 2px 4px 8px; }
+.ks-col-head span { color: var(--text-muted); font-weight: 500; }
+.ks-card { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 6px; padding: 9px 10px; margin-bottom: 8px; font-size: 12.5px; }
+.ks-card .card-subtitle { margin-top: 3px; font-size: 11.5px; }
+
+.ks-media { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.ks-tile { background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.ks-tile-icon { width: 36px; height: 36px; border-radius: 8px; background: var(--primary-lt); color: var(--primary); display: flex; align-items: center; justify-content: center; }
+.ks-tile-icon svg { width: 18px; height: 18px; }

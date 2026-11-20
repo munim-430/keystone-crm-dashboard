@@ -9,26 +9,70 @@ This is a working prototype. It is separate from the caller app in
 
 ## What it shows
 
+**The dashboard** — sign in, dashboard and centers table.
+
 | Screen | Contents |
 | --- | --- |
 | Sign in | One password field, on a liquid-glass card |
 | Dashboard | Totals, call outcomes, activity chart, recent call notes, eager centers, follow-up queue, districts, carriers, caller hubs |
 | Centers | Sortable, searchable, filterable table of every center; click a row for its call notes; CSV export |
 
-Every number comes from the `b2b_partners` table. The app only reads; it never
-writes. Panels for call logs, the proposal review queue and students say
-"No data yet" until those tables have rows.
+**The admin pages** — all 58 of Gentelella v4's pages, at `/pages/production/`,
+behind the same sign-in. They share one sidebar: the Keystone CRM links, then
+the template's groups. The template's own domains are renamed to what the pages
+now hold:
+
+| Gentelella group | Now holds | Source |
+| --- | --- | --- |
+| Dashboards | Coverage, pipeline, data-feeds dashboards | Live `b2b_partners` |
+| Tables | All centers, searchable centers | Live `b2b_partners` |
+| Charts | Districts, status, notes, priority, caller assignment | Live `b2b_partners` |
+| Calendar | Call notes plotted on this month's calendar | Live `b2b_partners.notes` |
+| Map | District coverage for all 49 districts | Live `b2b_partners` |
+| Users / User management / Profile | System users and the owner account | Live `users` |
+| Alerts | Eager, follow-up, not-called, rejected counts | Live `b2b_partners` |
+| Candidates & fees | Candidate files, services, file detail, fee invoice, fee schedule | `ks_candidate_files`, `ks_services` |
+| Outreach | Conversations and message log | `ks_outreach_messages` |
+| Recruitment | Employers, employer detail, recruitment board | `ks_pipelines`, `ks_pipeline_cards` |
+| Documents | Files and media | `ks_documents` |
+| UI library / Forms / Layouts | Components, forms, icons, typography, layouts | Static, no data |
+
+Every number on the live pages comes from Supabase. The five `ks_*` tables are
+seeded with **placeholder rows** so the modules look complete before real data
+arrives. Those rows are marked `is_placeholder = true`, every page that shows
+them carries a "Placeholder data" badge, and the SQL file ends with the exact
+`delete` statements that remove them. Nothing placeholder is presented as a
+Keystone record.
 
 "Called" means a center's status is no longer `new`. Activity is counted from
 the dated call notes stored on each center.
+
+## Placeholder data
+
+The seed lives in `supabase/ks_modules.sql`. To remove every placeholder row:
+
+```sql
+delete from public.ks_documents where is_placeholder;
+delete from public.ks_pipeline_cards where is_placeholder;
+delete from public.ks_pipelines where is_placeholder;
+delete from public.ks_outreach_messages where is_placeholder;
+delete from public.ks_candidate_files where is_placeholder;
+delete from public.ks_services where is_placeholder;
+```
+
+The tables themselves stay, so the pages keep working with empty states.
 
 ## Run it locally
 
 ```bash
 npm install
 cp .env.example .env.local   # then set DASHBOARD_PASSWORD
-npm run dev                  # http://localhost:5173
+npm run dev                  # builds the 58 pages, then http://localhost:5173
 ```
+
+`npm run dev` and `npm run build` both run `build:pages` first, which builds the
+vendored Gentelella pages into `public/pages/` and applies the Keystone overlay
+(sign-in guard, sidebar links, self-hosted fonts, live-data scripts).
 
 Other commands:
 
@@ -59,8 +103,10 @@ never in the repository or in the browser code.
 
 - **The sign-in hides the screens, not the data.** The browser reads Supabase
   directly with the project's publishable key, and the database currently allows
-  public read and write on every table. Until row-level security is tightened,
-  anyone with that key can read the data without signing in here.
+  public read and write on the original tables. The five `ks_*` tables allow
+  public read and only authenticated writes, but that still means the data is
+  readable by anyone with the key. Until row-level security is tightened,
+  neither the React app nor the 58 pages protect the rows themselves.
 - **A short numeric password can be guessed.** Failed attempts are slowed down,
   but there is no lockout. Use a longer password if the address becomes known.
 
@@ -70,6 +116,10 @@ never in the repository or in the browser code.
 - `src/styles/gentelella/` is Gentelella v4's SCSS, unmodified. Pages reuse its
   markup and class names, so the look is the template's own. `src/styles/app.scss`
   adds a small layer on top.
+- `vendor/gentelella/` is the template's source, pinned and unmodified except for
+  removing its bundle-analyser plugin. `scripts/build-pages.mjs` builds it and
+  applies the overlay; `scripts/pages-overlay/` holds the guard, branding and
+  live-data renderers.
 - Charts use ECharts with the same options as Gentelella's dashboard.
 - [liquid-glass-react](https://github.com/rdev/liquid-glass-react) renders the
   sign-in card, top bar, menus and the center pop-up. The bending effect shows in
