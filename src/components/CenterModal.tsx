@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { STATUS_META } from '../lib/data';
 import type { Center } from '../lib/types';
 import { Glass } from './Glass';
@@ -65,6 +66,9 @@ export function CenterModal({ center, onClose }: { center: Center; onClose: () =
             )}
           </div>
           <div className="modal-footer">
+            <Link className="btn btn-outline" to={`/messages?thread=${encodeURIComponent(center.id)}`}>
+              Conversation
+            </Link>
             <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>
             {center.url ? <a className="btn btn-primary" href={center.url} target="_blank" rel="noopener noreferrer">Open Facebook page</a> : null}
           </div>

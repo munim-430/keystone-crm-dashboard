@@ -39,3 +39,5 @@ export const Info = icon('0 0 16 16', 1.5, <><circle cx="8" cy="8" r="6" /><path
 export const Alert = icon('0 0 16 16', 1.5, <><path d="M8 1l7 13H1L8 1z" /><path d="M8 6v4" /><circle cx="8" cy="12" r="0.5" /></>);
 
 export const NavPages = icon('0 0 24 24', 1.5, <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="4" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="10" width="7" height="11" rx="1.5" /></>);
+export const NavMessages = icon('0 0 24 24', 1.5, <><path d="M21 11.5a8.4 8.4 0 01-9 8.5 8.9 8.9 0 01-4-.9L3 21l1.9-4.6A8.4 8.4 0 013 11.5 8.4 8.4 0 0112 3a8.4 8.4 0 019 8.5z" /><path d="M8 10h8M8 14h5" /></>);
+export const NavPipelines = icon('0 0 24 24', 1.5, <><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></>);

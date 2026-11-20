@@ -8,6 +8,8 @@ import { documentTitle, TenantProvider, useTenant } from './lib/tenant';
 import { DataProvider } from './lib/store';
 import { Centers, centersBreadcrumb } from './pages/Centers';
 import { Dashboard } from './pages/Dashboard';
+import { Messages } from './pages/Messages';
+import { Pipelines } from './pages/Pipelines';
 import { Login } from './pages/Login';
 import { AcceptInvite } from './pages/AcceptInvite';
 
@@ -17,7 +19,14 @@ function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: stri
   const location = useLocation();
   const [params] = useSearchParams();
   const { config } = useTenant();
-  const breadcrumb = location.pathname === '/centers' ? centersBreadcrumb(params) : ['Home', 'Dashboard'];
+  const breadcrumb =
+    location.pathname === '/centers'
+      ? centersBreadcrumb(params)
+      : location.pathname === '/messages'
+        ? ['Home', 'Messages']
+        : location.pathname === '/pipelines'
+          ? ['Home', 'Pipelines']
+          : ['Home', 'Dashboard'];
 
   useEffect(() => {
     document.title = documentTitle(breadcrumb[breadcrumb.length - 1], config);
@@ -28,6 +37,8 @@ function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: stri
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/centers" element={<Centers />} />
+        <Route path="/messages" element={<Messages />} />
+        <Route path="/pipelines" element={<Pipelines />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

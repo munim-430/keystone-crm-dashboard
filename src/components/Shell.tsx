@@ -8,7 +8,7 @@ import type { Status } from '../lib/types';
 import { effectiveRole, type Role } from '../../shared/roles.js';
 import { displayName, initialOf, navigationForRole, roleSummary } from '../lib/navigation';
 import { Glass } from './Glass';
-import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavDashboard, NavPages, NavTables, Search, Sun, Users } from './icons';
+import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavDashboard, NavMessages, NavPages, NavPipelines, NavTables, Search, Sun, Users } from './icons';
 import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
@@ -192,6 +192,24 @@ function Sidebar({ open, rail, onSignOut, user, role }: { open: boolean; rail: b
               </div>
             </div>
           </div>
+          <Link
+            className={`nav-link${location.pathname === '/messages' ? ' active' : ''}`}
+            to="/messages"
+            aria-current={location.pathname === '/messages' ? 'page' : undefined}
+            data-rail-label="Messages"
+          >
+            <NavMessages className="icon" width={18} height={18} />
+            <span className="nav-text">Messages</span>
+          </Link>
+          <Link
+            className={`nav-link${location.pathname === '/pipelines' ? ' active' : ''}`}
+            to="/pipelines"
+            aria-current={location.pathname === '/pipelines' ? 'page' : undefined}
+            data-rail-label="Pipelines"
+          >
+            <NavPipelines className="icon" width={18} height={18} />
+            <span className="nav-text">Pipelines</span>
+          </Link>
         </div>
         {adminItems.length ? (
           <div className="nav-group">

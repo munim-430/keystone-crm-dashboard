@@ -5,7 +5,13 @@ describe('navigationForRole', () => {
   it('keeps the general links for every role', () => {
     for (const role of ['owner', 'admin', 'caller', 'viewer'] as const) {
       const items = navigationForRole(role);
-      expect(items.filter((item) => item.group === 'general').map((item) => item.id)).toEqual(['dashboard', 'centers', 'pages']);
+      expect(items.filter((item) => item.group === 'general').map((item) => item.id)).toEqual([
+        'dashboard',
+        'centers',
+        'messages',
+        'pipelines',
+        'pages',
+      ]);
     }
   });
 
@@ -20,7 +26,7 @@ describe('navigationForRole', () => {
   });
 
   it('shows nothing role-gated without a role', () => {
-    expect(navigationForRole(null)).toHaveLength(3);
+    expect(navigationForRole(null)).toHaveLength(5);
   });
 });
 
