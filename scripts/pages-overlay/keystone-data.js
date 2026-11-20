@@ -524,6 +524,9 @@
       // The shell's single tenant request serves this module too; no second
       // tenants query from the page overlay.
       var tenant = window.KeystoneTenant ? await window.KeystoneTenant.ready : null;
+      // The middleware allowed a stale cookie and the fresh role lost the page:
+      // the shell has already started the redirect. Do not read a row.
+      if (window.KeystoneTenant && window.KeystoneTenant.blocked && window.KeystoneTenant.blocked()) return;
       var data = await load();
       wrapper.innerHTML = fn(data, tenant);
       if (LIVE_PAGES[page]) {

@@ -1,3 +1,5 @@
+import { clearPageSession } from './pageSession';
+
 export async function checkSession(): Promise<boolean> {
   try {
     const res = await fetch('/api/session', { credentials: 'same-origin' });
@@ -24,6 +26,9 @@ export async function login(password: string): Promise<{ ok: boolean; error?: st
 }
 
 export async function logout(): Promise<void> {
+  // Both modes end here: clear the page cookie the 58 pages are guarded by,
+  // then the shared-password session. /api/logout also clears both server-side.
+  await clearPageSession();
   await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
     .then((res) => res.text())
     .catch(() => undefined);
@@ -85,6 +90,7 @@ export async function signInWithAccount(email: string, password: string): Promis
 }
 
 export async function signOutAccount(): Promise<void> {
-  await supabase.auth.signOut();
+  // A failed Auth call must not leave the page cookie behind.
+  await supabase.auth.signOut().catch(() => undefined);
   await logout();
 }

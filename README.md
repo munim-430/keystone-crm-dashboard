@@ -141,6 +141,7 @@ or logo path is hardcoded in the endpoint or the surfaces.
 | Caller | Result |
 | --- | --- |
 | `Authorization: Bearer <access token>` | The tenant on the caller's membership. `?slug` is ignored, so a member of tenant B cannot ask for tenant A. Invalid token: 401. No usable membership: 403. |
+| Valid `ks_page` page session | The tenant on the session's fresh membership read. The role and hub come from that read, not from the cookie; a cookie minted for another tenant: 403. |
 | Legacy `ks_session` cookie | The deployment tenant: `TENANT_SLUG` if set, otherwise the single `status = 'active'` tenant. Several active tenants and no slug: 503 rather than a guess. |
 | Signed out with `?slug=` | Branding only: name, brandName, legalName, logo, mark, colours and the document title. Corridors, fees and contact details are never returned. Unknown or suspended slug: 404. |
 | Signed out without a slug | Branding only for the deployment tenant, resolved like the legacy branch: `TENANT_SLUG` if set, otherwise the single active tenant. Several active tenants: 404 rather than a guess. |
@@ -192,8 +193,10 @@ npm run preview  # serve the built app, including the sign-in API
    `SUPABASE_URL` and `VITE_SUPABASE_URL` with the project URL;
    `VITE_SUPABASE_PUBLISHABLE_KEY` with the browser-safe key; and
    `SUPABASE_SERVICE_ROLE_KEY` (server only) for the config and invite routes.
-   Add `TENANT_SLUG` for the deployment tenant and optionally
-   `VITE_TENANT_SLUG` to override the sign-in card's slug.
+   Add `PAGE_SESSION_SECRET` (server only) to sign the static-page cookie, and
+   `TENANT_SLUG` for the deployment tenant. Optionally add `VITE_TENANT_SLUG`
+   to override the sign-in card's slug and `PAGE_TENANT_ID` to pin page
+   sessions to one tenant.
 4. Deploy.
 
 `vercel.json` already routes every page to the app and leaves `/api/*` to the
@@ -205,6 +208,32 @@ after changing it.
 `api/login.js` compares the submitted password with `DASHBOARD_PASSWORD` on the
 server and sets a signed, HTTP-only cookie that lasts 12 hours. The password is
 never in the repository or in the browser code.
+
+## The 58 admin pages
+
+`middleware.js` (Vercel Routing Middleware, matcher `/pages/:path*`) is the
+server check in front of the 58 static pages. It verifies the signed `ks_page`
+cookie: payload `sub`, `tenant_id` and `role`; HMAC-SHA256 with
+`PAGE_SESSION_SECRET`; base64url; ten minutes; `HttpOnly; Secure; SameSite=Lax;
+Path=/`. `POST /api/session/page` mints it from a verified Supabase token and a
+fresh membership read; `DELETE` clears it, and both sign-out paths call the
+clear. A valid legacy `ks_session` is still admitted as the deployment owner
+during the transition. Without either cookie, the request is redirected to `/`
+before any page HTML is served.
+
+The route map lives in `shared/roles.js` and is imported by the middleware, the
+React shell, the directory build and the page overlay. `user_management` and
+`settings` are owner-only; `tables`, `tables_dynamic`, `map`, `notifications`,
+`calendar`, `widgets`, `invoice`, `orders` and `pricing_tables` are owner/admin.
+The map is a fast denial, not the authority: `/api/tenant/config` re-reads the
+membership on every request, so a role change applies on the next request and a
+stale page cookie can open at most a generic shell that redirects on its first
+config call.
+
+Set `PAGE_SESSION_SECRET` on the deployment or `POST /api/session/page` answers
+503: account-mode page sessions cannot be minted, and only a valid legacy
+`ks_session` still reaches the static pages. `PAGE_TENANT_ID` is optional: when
+set, a page cookie minted for another tenant is denied.
 
 ## Security limits to know about
 

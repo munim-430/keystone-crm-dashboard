@@ -5,14 +5,16 @@ import { useData } from '../lib/store';
 import { useTenant } from '../lib/tenant';
 import { toggleTheme, useTheme } from '../lib/theme';
 import type { Status } from '../lib/types';
+import { effectiveRole, type Role } from '../../shared/roles.js';
+import { displayName, initialOf, navigationForRole, roleSummary } from '../lib/navigation';
 import { Glass } from './Glass';
-import { Alert, Bell, Check, Chevron, Dots, Info, Menu, Moon, NavDashboard, NavPages, NavTables, Search, Sun } from './icons';
+import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavDashboard, NavPages, NavTables, Search, Sun, Users } from './icons';
 import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
 const DESKTOP = '(min-width: 769px)';
 export interface ShellUser { name: string; role: string; initial: string }
-const OWNER: ShellUser = { name: 'Hasibul Munim', role: 'Owner', initial: 'H' };
+export interface ShellIdentity { name: string; initial: string }
 
 const CENTER_LINKS: Array<{ status: Status | null; text: string }> = [
   { status: null, text: 'All centers' },
@@ -43,12 +45,21 @@ function useMediaQuery(query: string): boolean {
 interface ShellProps {
   breadcrumb: string[];
   onSignOut: () => void;
-  user?: ShellUser;
+  user?: ShellIdentity;
   children: ReactNode;
 }
 
-export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellProps) {
+export function Shell({ breadcrumb, onSignOut, user, children }: ShellProps) {
   const { config } = useTenant();
+  // The role comes from the fresh tenant configuration, not from the sign-in
+  // response: a role change applies on the next request without a new token.
+  const role = effectiveRole(config.role, config.mode);
+  const name = displayName(user?.name, role);
+  const shellUser: ShellUser = {
+    name,
+    role: roleSummary(config.role, config.hub, config.mode),
+    initial: user?.initial || initialOf(name, ''),
+  };
   const desktop = useMediaQuery(DESKTOP);
   const [rail, setRail] = useState(() => {
     try { return localStorage.getItem(RAIL_KEY) === '1'; } catch { return false; }
@@ -82,8 +93,8 @@ export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellPr
 
   return (
     <>
-      <Sidebar open={drawer && !desktop} rail={railOn} onSignOut={onSignOut} user={user} />
-      <Topbar breadcrumb={breadcrumb} rail={railOn} drawer={drawer && !desktop} onToggle={onToggle} onSignOut={onSignOut} user={user} />
+      <Sidebar open={drawer && !desktop} rail={railOn} onSignOut={onSignOut} user={shellUser} role={role} />
+      <Topbar breadcrumb={breadcrumb} rail={railOn} drawer={drawer && !desktop} onToggle={onToggle} onSignOut={onSignOut} user={shellUser} />
       <div className="sidebar-backdrop" hidden={!(drawer && !desktop)} onClick={() => setDrawer(false)} />
       <main className="main">
         {children}
@@ -99,7 +110,7 @@ export function Shell({ breadcrumb, onSignOut, user = OWNER, children }: ShellPr
   );
 }
 
-function Sidebar({ open, rail, onSignOut, user }: { open: boolean; rail: boolean; onSignOut: () => void; user: ShellUser }) {
+function Sidebar({ open, rail, onSignOut, user, role }: { open: boolean; rail: boolean; onSignOut: () => void; user: ShellUser; role: Role | null }) {
   const { snapshot } = useData();
   const { config } = useTenant();
   const brand = config.branding;
@@ -113,6 +124,12 @@ function Sidebar({ open, rail, onSignOut, user }: { open: boolean; rail: boolean
   const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
   const counts = useMemo(() => (snapshot ? statusCounts(snapshot.centers) : null), [snapshot]);
+  // Owner-only links. The same role map denies the page in the middleware, so
+  // hiding the link is convenience and a typed address still gets a 403.
+  const adminItems = useMemo(
+    () => navigationForRole(role).filter((item) => item.group === 'administration'),
+    [role],
+  );
 
   useEffect(() => { if (onCenters) setTreeOpen(true); }, [onCenters]);
 
@@ -176,10 +193,23 @@ function Sidebar({ open, rail, onSignOut, user }: { open: boolean; rail: boolean
             </div>
           </div>
         </div>
+        {adminItems.length ? (
+          <div className="nav-group">
+            <div className="nav-label">Administration</div>
+            {adminItems.map((item) => (
+              <a key={item.id} className="nav-link" href={item.href} data-rail-label={item.label}>
+                {item.id === 'user_management'
+                  ? <Users className="icon" width={18} height={18} />
+                  : <Lock className="icon" width={18} height={18} />}
+                <span className="nav-text">{item.label}</span>
+              </a>
+            ))}
+          </div>
+        ) : null}
       </nav>
       <div className="sidebar-footer">
         <div className="sidebar-user">
-          <div className="avatar">{user.initial}<span className="online" /></div>
+          <div className="avatar">{user.initial || brandInitial}<span className="online" /></div>
           <div className="sidebar-user-info">
             <div className="name">{user.name}</div>
             <div className="role">{user.role}</div>

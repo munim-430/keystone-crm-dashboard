@@ -1,8 +1,9 @@
-import { hasValidSession, readJson, send } from '../_auth.js';
+import { readJson, send } from '../_auth.js';
 import { legacyProfileRole, validateInvite } from '../_invite.js';
+import { isOwnerActor, resolveActor } from '../_roleGuard.js';
+import { deploymentTenant } from '../tenant/_config.js';
+import { supabaseTenantStore } from '../tenant/_store.js';
 import { adminClient, isAdminConfigured } from '../_supabaseAdmin.js';
-
-const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 
 function originOf(req) {
   const candidate = req.headers.origin || `https://${req.headers.host || 'keystone-crm-dashboard.vercel.app'}`;
@@ -18,9 +19,39 @@ function originOf(req) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'Method not allowed' });
 
-  // Transitional gate: the shared owner session. Ticket 04 replaces this with a
-  // Supabase JWT and an owner/admin role check.
-  if (!hasValidSession(req)) return send(res, 401, { ok: false, error: 'Sign in first.' });
+  // Owner-only tenant surface. A caller or viewer receives a 403 from the
+  // server, not a hidden button; the role is read from the membership, never
+  // from a token claim.
+  let actor;
+  try {
+    actor = await resolveActor(req, { store: supabaseTenantStore });
+  } catch (error) {
+    return send(res, 500, { ok: false, error: error instanceof Error ? error.message : 'Could not resolve the caller.' });
+  }
+  if (actor.kind === 'anonymous' || actor.kind === 'invalid') {
+    return send(res, 401, { ok: false, error: 'Sign in first.' });
+  }
+  if (!isOwnerActor(actor)) {
+    return send(res, 403, { ok: false, error: 'The owner role is required.' });
+  }
+
+  // An account carries its own tenant. The legacy session has no tenant, so it
+  // resolves the deployment tenant the same way /api/tenant/config does: the
+  // TENANT_SLUG pin, or the single active tenant. Never a tenant id in source.
+  let tenantId = actor.tenantId;
+  if (!tenantId) {
+    try {
+      tenantId = (await deploymentTenant(supabaseTenantStore))?.id ?? null;
+    } catch (error) {
+      return send(res, 500, { ok: false, error: error instanceof Error ? error.message : 'Could not resolve the tenant.' });
+    }
+    if (!tenantId) {
+      return send(res, 503, {
+        ok: false,
+        error: 'The deployment tenant is not configured. Set TENANT_SLUG or keep exactly one active tenant.',
+      });
+    }
+  }
 
   const body = await readJson(req);
   const check = validateInvite(body);
@@ -44,7 +75,7 @@ export default async function handler(req, res) {
       const { data: profile, error: profileLookupError } = await query.maybeSingle();
       if (profileLookupError) throw new Error(profileLookupError.message);
       if (!profile) return send(res, 404, { ok: false, error: 'No profile matches that id or PIN.' });
-      if (profile.tenant_id !== TENANT_ID) return send(res, 403, { ok: false, error: 'Profile belongs to another tenant.' });
+      if (profile.tenant_id !== tenantId) return send(res, 403, { ok: false, error: 'Profile belongs to another tenant.' });
       if (profile.auth_user_id) return send(res, 409, { ok: false, error: 'That profile already has an account.' });
       if (profile.email && profile.email.toLowerCase() !== email) {
         return send(res, 409, { ok: false, error: 'That profile already has a different email.' });
@@ -92,13 +123,13 @@ export default async function handler(req, res) {
         phone,
         is_active: true,
         invited_at: invitedAt,
-        tenant_id: TENANT_ID,
+        tenant_id: tenantId,
       });
       if (profileError) throw new Error(profileError.message);
     }
 
     const { error: membershipError } = await admin.from('memberships').upsert(
-      { tenant_id: TENANT_ID, user_id: profileUserId, role, status: 'invited' },
+      { tenant_id: tenantId, user_id: profileUserId, role, status: 'invited' },
       { onConflict: 'tenant_id,user_id' },
     );
     if (membershipError) throw new Error(membershipError.message);

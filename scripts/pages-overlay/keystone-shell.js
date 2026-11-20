@@ -40,8 +40,19 @@
     branding: { brandName: 'CRM', legalName: '', logo: null, mark: null, favicon: null, primaryColor: null },
     title: 'CRM',
     fees: null,
+    mode: 'public',
+    role: null,
+    hub: null,
   };
   var tenantConfig = DEFAULT_TENANT;
+
+  var ROLES = ['owner', 'admin', 'caller', 'viewer'];
+  var ROLE_LABELS = { owner: 'Owner', admin: 'Admin', caller: 'Caller', viewer: 'Viewer' };
+
+  function roleOf(value) {
+    var role = str(value);
+    return ROLES.indexOf(role) === -1 ? null : role;
+  }
 
   function normalizeTenant(body) {
     var tenant = body && body.tenant ? body.tenant : {};
@@ -60,11 +71,15 @@
       },
       title: str(body && body.title) || (brandName === 'CRM' || /(^|\s)CRM$/i.test(brandName) ? brandName : brandName + ' CRM'),
       fees: body && body.fees ? body.fees : null,
+      mode: body && (body.mode === 'member' || body.mode === 'legacy') ? body.mode : 'public',
+      role: roleOf(body && body.role),
+      hub: str(body && body.hub) || null,
     };
   }
 
   // One config request per page. keystone-data.js reads the same promise
   // instead of querying tenants again.
+  var roleBlocked = false;
   var tenantReady = fetch('/api/tenant/config', { credentials: 'same-origin', cache: 'no-store' })
     .then(function (response) {
       if (!response.ok) throw new Error('Tenant config ' + response.status);
@@ -81,6 +96,9 @@
     config: function () { return tenantConfig; },
     title: function () { return tenantConfig.title || 'CRM'; },
     brandName: function () { return tenantConfig.branding.brandName || 'CRM'; },
+    // True when the fresh role lost the page the middleware let through. The
+    // data module checks this before reading a single row.
+    blocked: function () { return roleBlocked; },
   };
 
   function brand() {
@@ -191,15 +209,49 @@
     right.insertBefore(mark, right.firstChild);
   }
 
+  // The signed-in role comes from the fresh config response, so a role change
+  // shows on the next page load without a new token.
   function user() {
     var name = document.querySelector('.sidebar-user-info .name');
     var role = document.querySelector('.sidebar-user-info .role');
     var avatar = document.querySelector('.sidebar-user .avatar');
-    if (name) name.textContent = 'Hasibul Munim';
-    if (role) role.textContent = 'Owner';
-    if (avatar) {
-      avatar.childNodes[0].nodeValue = 'H';
+    var current = tenantConfig.role;
+    var label = current ? ROLE_LABELS[current] : tenantConfig.mode === 'legacy' ? 'Owner' : 'Member';
+    if (name) name.textContent = label;
+    if (role) {
+      role.textContent = current === 'caller' && tenantConfig.hub
+        ? tenantConfig.hub
+        : tenantConfig.mode === 'legacy'
+          ? 'Deployment owner'
+          : current
+            ? ROLE_LABELS[current] + ' access'
+            : 'Tenant member';
     }
+    if (avatar) {
+      avatar.childNodes[0].nodeValue = label.charAt(0).toUpperCase();
+    }
+    var tbAvatar = document.querySelector('.tb-avatar');
+    if (tbAvatar) tbAvatar.textContent = label.charAt(0).toUpperCase();
+  }
+
+  // The build annotates every restricted link with the roles that may open it
+  // (from shared/roles.js). Hide the links this role cannot use and, if the
+  // cookie outlived a role change, leave the page before it can read anything.
+  function applyRole() {
+    var role = tenantConfig.role;
+    if (role) {
+      var required = (document.body.getAttribute('data-keystone-roles') || '').split(/\s+/).filter(Boolean);
+      if (required.length && required.indexOf(role) === -1) {
+        roleBlocked = true;
+        location.replace('/');
+        return false;
+      }
+    }
+    document.querySelectorAll('[data-roles]').forEach(function (node) {
+      var allowed = (node.getAttribute('data-roles') || '').split(/\s+/).filter(Boolean);
+      if (role && allowed.length && allowed.indexOf(role) === -1) node.style.display = 'none';
+    });
+    return true;
   }
 
   // Standalone screens (sign-in, 404, maintenance…) have no sidebar. Give them a
@@ -319,17 +371,22 @@
   }
 
   function accountMenu(trigger) {
+    var role = tenantConfig.role;
+    var settings = !role || role === 'owner'
+      ? '<button class="menu-item" type="button" data-go="/pages/production/settings.html">Settings</button>'
+      : '';
     openPanel(trigger, '<button class="menu-item" type="button" data-go="/">Dashboard</button>' +
       '<button class="menu-item" type="button" data-go="/centers">Centers</button>' +
       '<button class="menu-item" type="button" data-go="/pages/">All admin pages</button>' +
       '<div class="menu-separator"></div>' +
       '<button class="menu-item" type="button" data-go="/pages/production/profile.html">Profile</button>' +
-      '<button class="menu-item" type="button" data-go="/pages/production/settings.html">Settings</button>' +
+      settings +
       '<div class="menu-separator"></div>' +
       '<button class="menu-item" type="button" data-signout>Sign out</button>', 200);
     var panel = document.querySelector('.ks-panel');
     panel.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { location.href = b.getAttribute('data-go'); }); });
     panel.querySelector('[data-signout]').addEventListener('click', function () {
+      // /api/logout clears the page cookie and the legacy cookie server-side.
       fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).then(function () { location.replace('/'); }).catch(function () { location.replace('/'); });
     });
     return true;
@@ -436,13 +493,14 @@
     labels();
     standalone();
     takeoverPanels();
-    var tbAvatar = document.querySelector('.tb-avatar');
-    if (tbAvatar) tbAvatar.textContent = 'H';
-    // Apply the tenant's own name and logo once the configuration answers. If
-    // it does not, the neutral lockup above stays.
+    // The tenant's own name, logo and the caller's role arrive together. If the
+    // configuration does not answer, the neutral lockup above stays and the
+    // middleware remains the check.
     tenantReady.then(function () {
+      if (!applyRole()) return;
       brand();
       labels();
+      user();
     });
     // Gentelella's own dashboard is replaced by the React dashboard.
     if (/\/pages\/production\/index\.html$/.test(location.pathname)) {

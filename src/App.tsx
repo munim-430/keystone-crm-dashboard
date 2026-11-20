@@ -5,16 +5,15 @@ import { checkSession, loadSessionContext, logout, signOutAccount, type SessionC
 import { SUPABASE_AUTH } from './lib/authMode';
 import { supabase } from './lib/supabase';
 import { documentTitle, TenantProvider, useTenant } from './lib/tenant';
-import { Glass } from './components/Glass';
 import { DataProvider } from './lib/store';
 import { Centers, centersBreadcrumb } from './pages/Centers';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
 import { AcceptInvite } from './pages/AcceptInvite';
 
-type Auth = 'checking' | 'in' | 'out' | 'forbidden';
+type Auth = 'checking' | 'in' | 'out';
 
-function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: string; role: string; initial: string } }) {
+function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: string; initial: string } }) {
   const location = useLocation();
   const [params] = useSearchParams();
   const { config } = useTenant();
@@ -38,8 +37,7 @@ function Pages({ onSignOut, user }: { onSignOut: () => void; user?: { name: stri
 const shellUser = (session: SessionContext | null) => session
   ? {
       name: session.name,
-      role: session.role === 'owner' ? 'Owner' : session.role === 'admin' ? 'Admin' : session.role,
-      initial: session.name.trim().charAt(0).toUpperCase() || 'K',
+      initial: session.name.trim().charAt(0).toUpperCase(),
     }
   : undefined;
 
@@ -61,7 +59,10 @@ export function App() {
         return;
       }
       setSession(context);
-      setAuth(context.role === 'owner' || context.role === 'admin' ? 'in' : 'forbidden');
+      // Every role enters the tenant shell; navigation and surfaces are
+      // filtered by the fresh role from /api/tenant/config. A caller is not
+      // shown an owner-only link, and the server denies one typed by hand.
+      setAuth('in');
     });
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!next) {
@@ -86,7 +87,7 @@ export function App() {
       return;
     }
     setSession(context);
-    setAuth(context.role === 'owner' || context.role === 'admin' ? 'in' : 'forbidden');
+    setAuth('in');
   }, []);
 
   const onSignOut = useCallback(async () => {
@@ -103,20 +104,6 @@ export function App() {
     content = <div className="boot" role="status" aria-label="Loading" />;
   } else if (auth === 'out') {
     content = <Login onSuccess={() => void onSignedIn()} />;
-  } else if (auth === 'forbidden') {
-    content = (
-      <div className="auth-page auth-glass" data-theme="dark">
-        <Glass radius={22} padding="32px" tone="clear" measureKey="forbidden">
-          <div className="auth-card in-glass">
-            <div className="auth-title">Owner dashboard</div>
-            <div className="auth-subtitle">This dashboard is for owners and admins. Callers use the caller app.</div>
-            <button type="button" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', height: 38, marginTop: 12 }} onClick={() => void onSignOut()}>
-              Sign out
-            </button>
-          </div>
-        </Glass>
-      </div>
-    );
   } else {
     content = (
       <DataProvider>
@@ -126,7 +113,7 @@ export function App() {
   }
 
   return (
-    <TenantProvider ready={auth !== 'checking'} authenticated={auth === 'in' || auth === 'forbidden'}>
+    <TenantProvider ready={auth !== 'checking'} authenticated={auth === 'in'}>
       {content}
     </TenantProvider>
   );

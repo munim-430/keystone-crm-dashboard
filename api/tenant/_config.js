@@ -4,6 +4,8 @@
 // Kept free of database and framework imports so the resolution rules can be
 // exercised without a Supabase project. api/tenant/config.js supplies the store.
 import { hasValidSession, send } from '../_auth.js';
+import { isRole } from '../../shared/roles.js';
+import { pageSessionFromRequest, pageTenantId } from '../../shared/page-session.js';
 
 // The neutral brand used when a tenant has no settings. It is deliberately not
 // the name of any customer.
@@ -145,7 +147,7 @@ export async function deploymentTenant(store, { activeOnly = false } = {}) {
 //   verifyToken(token) -> { userId } | null
 //   membershipForUser(userId) -> { tenantId, role, hub, status } | null
 //   tenantById(id) / tenantBySlug(slug, { activeOnly }) / activeTenants()
-export function createTenantConfigHandler({ store, session = hasValidSession } = {}) {
+export function createTenantConfigHandler({ store, session = hasValidSession, pageSession = pageSessionFromRequest } = {}) {
   if (!store) throw new Error('A tenant store is required.');
 
   return async function tenantConfig(req, res) {
@@ -163,7 +165,7 @@ export function createTenantConfigHandler({ store, session = hasValidSession } =
         // An invite that has not been accepted is still a membership the
         // account layer admits (src/lib/auth.ts); only a disabled or missing
         // membership denies the caller.
-        if (!member || member.status === 'disabled') {
+        if (!member || member.status === 'disabled' || !isRole(member.role)) {
           return send(res, 403, { ok: false, error: 'This account has no active membership in a tenant.' });
         }
 
@@ -172,7 +174,30 @@ export function createTenantConfigHandler({ store, session = hasValidSession } =
         return send(res, 200, memberTenantConfig(tenant, member, 'member'));
       }
 
-      // 2. Transitional shared-password session: the deployment's tenant.
+      // 2. The signed page session (ticket 08). It carries the subject and the
+      // tenant it was minted for, but the role and hub below come from a fresh
+      // membership read: the cookie is an identity, not an authority.
+      const page = await pageSession(req);
+      if (page) {
+        const pinnedTenant = pageTenantId();
+        if (pinnedTenant && page.tenantId !== pinnedTenant) {
+          return send(res, 403, { ok: false, error: 'This page session belongs to another tenant.' });
+        }
+        const member = await store.membershipForUser(page.sub);
+        if (!member || member.status === 'disabled' || !isRole(member.role)) {
+          return send(res, 403, { ok: false, error: 'This account has no active membership in a tenant.' });
+        }
+        // A stale cookie for a previous tenant cannot read the new tenant's
+        // configuration: the fresh membership decides, and the mismatch denies.
+        if (member.tenantId !== page.tenantId) {
+          return send(res, 403, { ok: false, error: 'This page session no longer matches the membership.' });
+        }
+        const tenant = await store.tenantById(member.tenantId);
+        if (!tenant) return send(res, 403, { ok: false, error: 'The membership points at a tenant that does not exist.' });
+        return send(res, 200, memberTenantConfig(tenant, member, 'member'));
+      }
+
+      // 3. Transitional shared-password session: the deployment's tenant.
       if (session(req)) {
         const tenant = await deploymentTenant(store);
         if (!tenant) {
@@ -184,7 +209,7 @@ export function createTenantConfigHandler({ store, session = hasValidSession } =
         return send(res, 200, memberTenantConfig(tenant, null, 'legacy'));
       }
 
-      // 3. Signed out: branding only, for the tenant the request names or the
+      // 4. Signed out: branding only, for the tenant the request names or the
       // deployment's public tenant. The store reads with the service-role client
       // because RLS is not applied yet; this is the only anonymous branch, and
       // publicTenantConfig whitelists what leaves the server.

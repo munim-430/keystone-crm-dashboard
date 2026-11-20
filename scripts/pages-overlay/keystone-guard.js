@@ -1,6 +1,9 @@
-// Auth gate for the Gentelella pages. Cosmetic gate only: the underlying
-// Supabase reads use the publishable key and are protected by row-level
-// security, not by this script.
+// Auth gate for the Gentelella pages. Defence in depth: the Vercel middleware
+// (middleware.js) already redirects a signed-out visitor before any page HTML
+// is served, and the tenant-config call re-reads the membership. This client
+// check remains for `vite dev`, where the middleware does not run.
+// The underlying Supabase reads use the publishable key and are protected by
+// row-level security, not by this script.
 (function () {
   var settled = false;
   function deny() {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sessionCookie } from '../_auth.js';
+import { pageSessionCookie, signPageSession } from '../../shared/page-session.js';
 import { createTenantConfigHandler, publicTenantConfig } from './_config.js';
 
 // Two tenants with different names, logos and fees prove that nothing Keystone
@@ -107,14 +108,23 @@ function signedCookieRequest(url = '/api/tenant/config') {
   return req;
 }
 
+async function pageCookieRequest({ url = '/api/tenant/config', sub, tenantId, role, now } = {}) {
+  const value = await signPageSession({ sub, tenantId, role, now });
+  const req = request({ url });
+  req.headers.cookie = pageSessionCookie(value);
+  return req;
+}
+
 const savedEnv = {};
-const ENV_KEYS = ['DASHBOARD_PASSWORD', 'SESSION_SECRET', 'TENANT_SLUG'];
+const ENV_KEYS = ['DASHBOARD_PASSWORD', 'SESSION_SECRET', 'TENANT_SLUG', 'PAGE_SESSION_SECRET', 'PAGE_TENANT_ID'];
 
 beforeEach(() => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
   process.env.DASHBOARD_PASSWORD = 'test-password';
+  process.env.PAGE_SESSION_SECRET = 'config-test-secret';
   delete process.env.SESSION_SECRET;
   delete process.env.TENANT_SLUG;
+  delete process.env.PAGE_TENANT_ID;
 });
 
 afterEach(() => {
@@ -340,5 +350,134 @@ describe('publicTenantConfig', () => {
     expect(Object.keys(body).sort()).toEqual(['branding', 'mode', 'ok', 'tenant', 'title']);
     expect(body.branding).not.toHaveProperty('corridors');
     expect(body.branding).not.toHaveProperty('contact');
+  });
+});
+
+describe('fresh role seam', () => {
+  const members = {
+    'auth-owner': { profileId: 'p-owner', name: 'North Owner', hub: 'ALL', tenantId: NORTH.id, role: 'owner', status: 'active' },
+    'auth-admin': { profileId: 'p-admin', name: 'North Admin', hub: 'ALL', tenantId: NORTH.id, role: 'admin', status: 'active' },
+    'auth-caller': { profileId: 'p-caller', name: 'North Caller', hub: 'CALLER_2', tenantId: NORTH.id, role: 'caller', status: 'active' },
+    'auth-viewer': { profileId: 'p-viewer', name: 'North Viewer', hub: 'ALL', tenantId: NORTH.id, role: 'viewer', status: 'active' },
+    'auth-south': { profileId: 'p-south', name: 'South Caller', hub: 'CALLER_1', tenantId: SOUTH.id, role: 'caller', status: 'active' },
+    'auth-disabled': { profileId: 'p-disabled', name: 'Disabled', hub: 'ALL', tenantId: NORTH.id, role: 'caller', status: 'disabled' },
+  };
+  const tokens = Object.fromEntries(Object.keys(members).map((userId) => [`token-${userId}`, { userId }]));
+  const roleStore = fakeStore({ tokens, members });
+
+  it('gives each role its own role and hub', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const expectations = [
+      ['auth-owner', 'owner', 'ALL'],
+      ['auth-admin', 'admin', 'ALL'],
+      ['auth-caller', 'caller', 'CALLER_2'],
+      ['auth-viewer', 'viewer', 'ALL'],
+    ];
+
+    for (const [userId, role, hub] of expectations) {
+      const { res, body } = await call(handler, request({ headers: { authorization: `Bearer token-${userId}` } }));
+      expect(res.statusCode).toBe(200);
+      expect(body.mode).toBe('member');
+      expect(body.role).toBe(role);
+      expect(body.hub).toBe(hub);
+    }
+  });
+
+  it('applies a role changed in the database on the next response', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const headers = { authorization: 'Bearer token-auth-admin' };
+
+    expect((await call(handler, request({ headers }))).body.role).toBe('admin');
+    members['auth-admin'].role = 'viewer';
+    expect((await call(handler, request({ headers }))).body.role).toBe('viewer');
+    members['auth-admin'].role = 'admin';
+  });
+
+  it('takes the role from the membership, not from the page cookie', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    // A forged-but-signed cookie claiming owner for a caller.
+    const req = await pageCookieRequest({ sub: 'auth-caller', tenantId: NORTH.id, role: 'owner' });
+    const { res, body } = await call(handler, req);
+
+    expect(res.statusCode).toBe(200);
+    expect(body.mode).toBe('member');
+    expect(body.role).toBe('caller');
+    expect(body.hub).toBe('CALLER_2');
+  });
+
+  it('applies a role change to an existing page session on the next request', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const req = await pageCookieRequest({ sub: 'auth-viewer', tenantId: NORTH.id, role: 'viewer' });
+
+    expect((await call(handler, req)).body.role).toBe('viewer');
+    members['auth-viewer'].role = 'admin';
+    expect((await call(handler, req)).body.role).toBe('admin');
+    members['auth-viewer'].role = 'viewer';
+  });
+
+  it('serves the full configuration to a page session after a fresh membership read', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const { body } = await call(handler, await pageCookieRequest({ sub: 'auth-owner', tenantId: NORTH.id, role: 'owner' }));
+
+    expect(body.tenant.id).toBe(NORTH.id);
+    expect(body.tenant.slug).toBe('northwind');
+    expect(body.corridors).toEqual(['Germany', 'Poland']);
+    expect(body.fees).toEqual({ stage1: 25000, stage2: 150000, currency: 'EUR' });
+    expect(body.role).toBe('owner');
+  });
+
+  it('denies a page session for a missing or disabled membership', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+
+    const missing = await call(handler, await pageCookieRequest({ sub: 'auth-missing', tenantId: NORTH.id, role: 'caller' }));
+    expect(missing.res.statusCode).toBe(403);
+
+    const disabled = await call(handler, await pageCookieRequest({ sub: 'auth-disabled', tenantId: NORTH.id, role: 'caller' }));
+    expect(disabled.res.statusCode).toBe(403);
+  });
+
+  it('denies a page session whose tenant does not match the membership', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const stale = await call(handler, await pageCookieRequest({ sub: 'auth-caller', tenantId: SOUTH.id, role: 'caller' }));
+    expect(stale.res.statusCode).toBe(403);
+  });
+
+  it('keeps a member of tenant B out of tenant A configuration', async () => {
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const { res, body } = await call(handler, await pageCookieRequest({
+      url: '/api/tenant/config?slug=northwind',
+      sub: 'auth-south',
+      tenantId: SOUTH.id,
+      role: 'caller',
+    }));
+
+    expect(res.statusCode).toBe(200);
+    expect(body.tenant.slug).toBe('southwind');
+    expect(JSON.stringify(body)).not.toContain('Northwind');
+  });
+
+  it('denies a page session outside PAGE_TENANT_ID', async () => {
+    process.env.PAGE_TENANT_ID = SOUTH.id;
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const { res } = await call(handler, await pageCookieRequest({ sub: 'auth-owner', tenantId: NORTH.id, role: 'owner' }));
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('does not trust an expired page cookie with any tenant data', async () => {
+    process.env.TENANT_SLUG = 'northwind';
+    const handler = createTenantConfigHandler({ store: roleStore });
+    const expired = await pageCookieRequest({
+      sub: 'auth-owner',
+      tenantId: NORTH.id,
+      role: 'owner',
+      now: Date.now() - 11 * 60 * 1000,
+    });
+    const { res, body } = await call(handler, expired);
+
+    expect(res.statusCode).toBe(200);
+    expect(body.mode).toBe('public');
+    expect(body).not.toHaveProperty('role');
+    expect(body).not.toHaveProperty('corridors');
+    expect(body).not.toHaveProperty('fees');
   });
 });

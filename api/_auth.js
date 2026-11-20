@@ -71,6 +71,9 @@ export async function readJson(req) {
   if (typeof req.body === 'string') {
     try { return JSON.parse(req.body); } catch { return {}; }
   }
+  // A parsed body from the platform, or a request double without a stream:
+  // there is nothing left to read.
+  if (!req || typeof req[Symbol.asyncIterator] !== 'function') return {};
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {

@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadEnv } from 'vite';
+import { PAGE_REQUIREMENTS, rolesForPage } from '../shared/roles.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vendor = path.join(root, 'vendor/gentelella');
@@ -114,7 +115,10 @@ async function writeDirectoryPage() {
         : PLACEHOLDER_PAGES.has(stem)
           ? '<span class="dir-badge">Placeholder data</span>'
           : '<span class="dir-static">Static</span>';
-      return `<a class="dir-link" href="/pages/production/${stem}.html"><span>${label}</span>${badge}</a>`;
+      // The page-session roles come from the shared map so the directory and
+      // the middleware cannot disagree about who may open a page.
+      const roles = rolesForPage(stem).join(' ');
+      return `<a class="dir-link" href="/pages/production/${stem}.html" data-roles="${roles}"><span>${label}</span>${badge}</a>`;
     }).join('');
     return `<section class="dir-group"><h2>${group}</h2><div class="dir-grid">${links}</div></section>`;
   }).join('');
@@ -162,7 +166,7 @@ async function writeDirectoryPage() {
   .dir-live { font-size: 9.5px; font-weight: 600; color: var(--green); background: var(--green-lt); border-radius: 999px; padding: 2px 6px; }
 </style>
 </head>
-<body data-shell="admin" data-page="directory" data-breadcrumb="Home > Admin pages">
+<body data-shell="admin" data-page="directory" data-breadcrumb="Home > Admin pages" data-keystone-roles="${rolesForPage('').join(' ')}">
 ${shell.sidebar}
 ${shell.topbar}
 <main id="main-content" tabindex="-1" class="main">
@@ -219,8 +223,19 @@ function postProcess() {
       admin ? '' : 'data-keystone-standalone="1"',
       placeholder ? 'data-keystone-placeholder="1"' : '',
       livePage ? 'data-keystone-live="1"' : '',
+      // The fresh role check in keystone-shell.js reads this list; a stale
+      // cookie can open the shell but not keep a page its role has lost.
+      `data-keystone-roles="${rolesForPage(stem).join(' ')}"`,
     ].filter(Boolean).join(' ');
     if (attrs) html = html.replace(/<body\b/i, `<body ${attrs}`);
+    // Restricted links in the template's own sidebar get the same role
+    // annotation the directory uses, so keystone-shell.js can hide them without
+    // a second copy of the route map.
+    html = html.replace(/<a\b([^>]*?)href="([A-Za-z0-9_-]+)\.html"([^>]*)>/gi, (match, before, stem, after) => {
+      if (!Object.prototype.hasOwnProperty.call(PAGE_REQUIREMENTS, stem)) return match;
+      if (`${before}${after}`.includes('data-roles=')) return match;
+      return `<a${before}href="${stem}.html"${after} data-roles="${rolesForPage(stem).join(' ')}">`;
+    });
     writeFileSync(full, html);
     count += 1;
   }

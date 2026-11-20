@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SUPABASE_AUTH } from './authMode';
+import { startPageSession } from './pageSession';
 import { supabase } from './supabase';
 
 export type TenantRole = 'owner' | 'admin' | 'caller' | 'viewer';
@@ -231,6 +232,11 @@ export function TenantProvider({ ready, authenticated, children }: TenantProvide
       const next = useCookie || token
         ? await fetchTenantConfig({ token })
         : await fetchTenantConfig({ slug: publicTenantSlug() || undefined });
+      // Account mode: exchange the verified token for the short-lived page
+      // cookie before the shell links to the 58 static pages. A failure here
+      // (a deployment without PAGE_SESSION_SECRET) leaves the React dashboard
+      // working and only the static pages guarded by the client check.
+      if (token && next.mode === 'member') await startPageSession(token);
       setConfig(next);
       setError(null);
     } catch (cause) {
