@@ -108,6 +108,39 @@ describe('with a page session', () => {
   });
 });
 
+describe('percent-encoded page paths', () => {
+  it('denies a caller an owner-only page behind an encoded stem', async () => {
+    const cookie = await pageCookie('caller');
+    for (const path of [
+      '/pages/production/%73ettings.html',
+      '/pages/production/settings%2Ehtml',
+      '/pages/production/%74ables.html',
+      '/pages/production/%2573ettings.html',
+      '/pages/production/%2e%2e/%73ettings.html',
+    ]) {
+      const response = await middleware(request(path, { cookie }));
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('still admits an owner to the same encoded page', async () => {
+    const cookie = await pageCookie('owner');
+    expect(isAllowed(await middleware(request('/pages/production/%73ettings.html', { cookie })))).toBe(true);
+  });
+
+  it('still admits a caller to an encoded generic page', async () => {
+    const cookie = await pageCookie('caller');
+    expect(isAllowed(await middleware(request('/pages/production/%63hat.html', { cookie })))).toBe(true);
+  });
+
+  it('denies malformed encoding and a path that escapes /pages', async () => {
+    const cookie = await pageCookie('owner');
+    expect((await middleware(request('/pages/production/%zz.html', { cookie }))).status).toBe(403);
+    expect((await middleware(request('/pages/production/%', { cookie }))).status).toBe(403);
+    expect((await middleware(request('/pages/../%73ettings.html', { cookie }))).status).toBe(403);
+  });
+});
+
 describe('the legacy transition', () => {
   it('admits the shared-password session as the deployment owner', async () => {
     const cookie = sessionCookie({ headers: {} });

@@ -80,6 +80,11 @@
   // One config request per page. keystone-data.js reads the same promise
   // instead of querying tenants again.
   var roleBlocked = false;
+  // A page shell is only safe when the config call confirms who the caller is.
+  // A rejected request or the signed-out public shape is a denial, not a
+  // neutral page: the membership may have been disabled since the cookie was
+  // minted. `ok` is set only after a parseable response.
+  var configState = { ok: false };
   var tenantReady = fetch('/api/tenant/config', { credentials: 'same-origin', cache: 'no-store' })
     .then(function (response) {
       if (!response.ok) throw new Error('Tenant config ' + response.status);
@@ -87,9 +92,13 @@
     })
     .then(function (body) {
       tenantConfig = normalizeTenant(body);
+      configState.ok = true;
       return tenantConfig;
     })
-    .catch(function () { return tenantConfig; });
+    .catch(function () {
+      configState.ok = false;
+      return tenantConfig;
+    });
 
   window.KeystoneTenant = {
     ready: tenantReady,
@@ -237,20 +246,39 @@
   // The build annotates every restricted link with the roles that may open it
   // (from shared/roles.js). Hide the links this role cannot use and, if the
   // cookie outlived a role change, leave the page before it can read anything.
-  function applyRole() {
-    var role = tenantConfig.role;
-    if (role) {
-      var required = (document.body.getAttribute('data-keystone-roles') || '').split(/\s+/).filter(Boolean);
-      if (required.length && required.indexOf(role) === -1) {
-        roleBlocked = true;
-        location.replace('/');
-        return false;
-      }
-    }
+  function hideLinks(role) {
     document.querySelectorAll('[data-roles]').forEach(function (node) {
       var allowed = (node.getAttribute('data-roles') || '').split(/\s+/).filter(Boolean);
       if (role && allowed.length && allowed.indexOf(role) === -1) node.style.display = 'none';
     });
+  }
+
+  function block() {
+    roleBlocked = true;
+    location.replace('/');
+    return false;
+  }
+
+  function applyRole() {
+    // No config, a rejected config, or the signed-out public shape: a page
+    // shell must not proceed. The config call is the fresh authority (ticket
+    // 07/08); failing open would paint data for a revoked membership.
+    if (!configState.ok || tenantConfig.mode === 'public') return block();
+
+    // The shared-password session is the deployment owner during the
+    // transition; it has no account role to check.
+    if (tenantConfig.mode === 'legacy') {
+      hideLinks(null);
+      return true;
+    }
+
+    var role = tenantConfig.role;
+    if (!role) return block();
+
+    var required = (document.body.getAttribute('data-keystone-roles') || '').split(/\s+/).filter(Boolean);
+    if (required.length && required.indexOf(role) === -1) return block();
+
+    hideLinks(role);
     return true;
   }
 

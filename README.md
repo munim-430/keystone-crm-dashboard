@@ -150,6 +150,12 @@ Branding, corridors, fees and contact details come from `tenants.settings`, so a
 change appears on reload without a rebuild. Missing settings render a neutral
 `CRM` with no logo, never another tenant's brand.
 
+A caller also receives `hubDistricts` from `hub_districts` (the reference table
+that arrives with ticket 05's migration). The React snapshot is limited to those
+districts, and the tenant-wide row totals are withheld from a hub-scoped caller.
+When the reference table is unavailable the caller sees no centres: the client
+fails closed, while the server policies remain the row authority.
+
 The endpoint reads with the server-only service-role client. Ticket 05's RLS
 matrix is authored but not applied, so this is the only path that works for a
 shared-password session today; the token path verifies the account with Supabase

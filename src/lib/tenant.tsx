@@ -38,6 +38,10 @@ export interface TenantConfig {
   contact: TenantContact;
   role: TenantRole | null;
   hub: string | null;
+  // A caller's districts from hub_districts. Null for every other role and
+  // when the reference table is not available; the browser then shows no
+  // centres rather than widening the caller to the whole tenant.
+  hubDistricts: string[] | null;
 }
 
 // The neutral default. It must never be a customer's name or asset: a tenant
@@ -61,6 +65,7 @@ export const NEUTRAL_TENANT: TenantConfig = {
   contact: {},
   role: null,
   hub: null,
+  hubDistricts: null,
 };
 
 const ROLES: TenantRole[] = ['owner', 'admin', 'caller', 'viewer'];
@@ -124,6 +129,9 @@ export function normalizeTenantConfig(raw: unknown): TenantConfig {
     },
     role: ROLES.includes(role) ? role : null,
     hub: nullableText(body.hub),
+    hubDistricts: Array.isArray(body.hubDistricts)
+      ? body.hubDistricts.map(text).filter(Boolean)
+      : null,
   };
 }
 

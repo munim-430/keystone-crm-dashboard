@@ -31,6 +31,37 @@ function isPublicAsset(pathname) {
   return PUBLIC_ASSET.test(pathname) || PUBLIC_FILE.test(pathname);
 }
 
+// Resolve the page pathname to the shape the route map understands. A static
+// file server decodes percent escapes, so the guard must do the same before it
+// decides; otherwise /pages/production/%73ettings.html would look generic and
+// a caller would receive the owner-only HTML. Malformed encoding, a path that
+// still hides an escape after decoding, or a path that escapes /pages is
+// denied rather than guessed.
+function pagePath(url) {
+  const raw = new URL(url).pathname;
+  let decoded = raw;
+  for (let round = 0; round < 3; round += 1) {
+    let next;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      return null;
+    }
+    if (next === decoded) break;
+    decoded = next;
+  }
+  if (/%[0-9a-f]{2}/i.test(decoded)) return null;
+
+  let normalized;
+  try {
+    normalized = new URL(decoded, 'https://page.local').pathname;
+  } catch {
+    return null;
+  }
+  if (normalized !== '/pages' && !normalized.startsWith('/pages/')) return null;
+  return normalized;
+}
+
 // The continuation protocol used by Vercel middleware (the same response that
 // @vercel/functions' next() returns). Keeping it here avoids a dependency for
 // one header.
@@ -64,7 +95,8 @@ function redirectHome(request) {
 }
 
 export default async function middleware(request) {
-  const { pathname } = new URL(request.url);
+  const pathname = pagePath(request.url);
+  if (!pathname) return forbid('Malformed page address.');
   if (isPublicAsset(pathname)) return allow();
 
   const cookieHeader = request.headers.get('cookie') || '';

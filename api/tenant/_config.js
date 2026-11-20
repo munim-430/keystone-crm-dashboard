@@ -101,7 +101,7 @@ export function publicTenantConfig(tenant) {
   };
 }
 
-export function memberTenantConfig(tenant, member, mode) {
+export function memberTenantConfig(tenant, member, mode, hubDistricts = null) {
   return {
     ok: true,
     mode,
@@ -113,7 +113,24 @@ export function memberTenantConfig(tenant, member, mode) {
     contact: contactOf(tenant),
     role: MEMBER_ROLES.includes(member?.role) ? member.role : null,
     hub: nullableText(member?.hub),
+    // A caller's territory, from the hub_districts reference data. Null for
+    // every other role (they see the tenant) and while the table does not
+    // exist; the browser then fails closed rather than showing every centre.
+    hubDistricts: Array.isArray(hubDistricts) ? hubDistricts.map(text).filter(Boolean) : null,
   };
+}
+
+// Only a caller with a real hub needs the territory. The store lookup is
+// optional so the handler still works with a store that does not expose it
+// (the public read and the legacy session never reach here).
+async function callerHubDistricts(store, member) {
+  if (!member || member.role !== 'caller' || !member.hub || member.hub === 'ALL') return null;
+  if (typeof store.hubDistricts !== 'function') return null;
+  try {
+    return await store.hubDistricts(member.tenantId, member.hub);
+  } catch {
+    return null;
+  }
 }
 
 export function bearerToken(req) {
@@ -171,7 +188,7 @@ export function createTenantConfigHandler({ store, session = hasValidSession, pa
 
         const tenant = await store.tenantById(member.tenantId);
         if (!tenant) return send(res, 403, { ok: false, error: 'The membership points at a tenant that does not exist.' });
-        return send(res, 200, memberTenantConfig(tenant, member, 'member'));
+        return send(res, 200, memberTenantConfig(tenant, member, 'member', await callerHubDistricts(store, member)));
       }
 
       // 2. The signed page session (ticket 08). It carries the subject and the
@@ -194,7 +211,7 @@ export function createTenantConfigHandler({ store, session = hasValidSession, pa
         }
         const tenant = await store.tenantById(member.tenantId);
         if (!tenant) return send(res, 403, { ok: false, error: 'The membership points at a tenant that does not exist.' });
-        return send(res, 200, memberTenantConfig(tenant, member, 'member'));
+        return send(res, 200, memberTenantConfig(tenant, member, 'member', await callerHubDistricts(store, member)));
       }
 
       // 3. Transitional shared-password session: the deployment's tenant.

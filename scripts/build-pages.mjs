@@ -254,6 +254,9 @@ await writeDirectoryPage();
 // placeholders are filled from the environment, never from a literal in source.
 const overlay = path.join(root, 'scripts/pages-overlay');
 for (const file of readdirSync(overlay)) {
+  // Tests live beside the overlay for a readable harness; they are not part of
+  // the shipped bundle.
+  if (/\.test\.[cm]?js$/.test(file)) continue;
   let source = readFileSync(path.join(overlay, file), 'utf8');
   if (file.endsWith('.js')) {
     source = source

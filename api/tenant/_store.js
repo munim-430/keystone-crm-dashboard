@@ -72,6 +72,22 @@ export const supabaseTenantStore = {
     return data ?? null;
   },
 
+  // The hub-to-district reference data. The table arrives with the RLS
+  // migration (ticket 05); until it exists, the caller UI fails closed (no
+  // centres) rather than widening a caller to the whole tenant. This is a
+  // convenience scope; the row authority remains the policy matrix.
+  async hubDistricts(tenantId, hub) {
+    if (!tenantId || !hub) return null;
+    const { data, error } = await adminClient()
+      .from('hub_districts')
+      .select('district')
+      .eq('tenant_id', tenantId)
+      .eq('hub', hub)
+      .order('district', { ascending: true });
+    if (error) return null;
+    return (data ?? []).map((row) => row.district).filter(Boolean);
+  },
+
   // Two rows are enough to tell one from several; the caller only needs to
   // know whether the deployment is unambiguous.
   async activeTenants() {

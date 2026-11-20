@@ -415,6 +415,52 @@ describe('fresh role seam', () => {
     members['auth-viewer'].role = 'viewer';
   });
 
+  it('returns a caller its hub districts and withholds them from other roles', async () => {
+    const calls = [];
+    const store = fakeStore({ tokens, members });
+    store.hubDistricts = async (tenantId, hub) => {
+      calls.push([tenantId, hub]);
+      return ['Rajshahi', 'Bogura'];
+    };
+    const handler = createTenantConfigHandler({ store });
+
+    const caller = await call(handler, request({ headers: { authorization: 'Bearer token-auth-caller' } }));
+    expect(caller.body.hubDistricts).toEqual(['Rajshahi', 'Bogura']);
+    expect(calls).toEqual([[NORTH.id, 'CALLER_2']]);
+
+    const owner = await call(handler, request({ headers: { authorization: 'Bearer token-auth-owner' } }));
+    expect(owner.body.hubDistricts).toBeNull();
+    expect(calls).toHaveLength(1);
+
+    members['auth-caller'].hub = 'ALL';
+    const all = await call(handler, request({ headers: { authorization: 'Bearer token-auth-caller' } }));
+    expect(all.body.hubDistricts).toBeNull();
+    expect(calls).toHaveLength(1);
+    members['auth-caller'].hub = 'CALLER_2';
+  });
+
+  it('gives the page-session caller the same hub districts', async () => {
+    const store = fakeStore({ tokens, members });
+    store.hubDistricts = async () => ['Rajshahi', 'Bogura'];
+    const handler = createTenantConfigHandler({ store });
+    const { body } = await call(handler, await pageCookieRequest({ sub: 'auth-caller', tenantId: NORTH.id, role: 'caller' }));
+    expect(body.role).toBe('caller');
+    expect(body.hubDistricts).toEqual(['Rajshahi', 'Bogura']);
+  });
+
+  it('returns null hub districts, so the client fails closed, when the mapping is unavailable', async () => {
+    const throwing = fakeStore({ tokens, members });
+    throwing.hubDistricts = async () => { throw new Error('relation hub_districts does not exist'); };
+    const handler = createTenantConfigHandler({ store: throwing });
+    const { res, body } = await call(handler, request({ headers: { authorization: 'Bearer token-auth-caller' } }));
+    expect(res.statusCode).toBe(200);
+    expect(body.hubDistricts).toBeNull();
+
+    // A store without the optional reader behaves the same.
+    const plain = createTenantConfigHandler({ store: fakeStore({ tokens, members }) });
+    expect((await call(plain, request({ headers: { authorization: 'Bearer token-auth-caller' } }))).body.hubDistricts).toBeNull();
+  });
+
   it('serves the full configuration to a page session after a fresh membership read', async () => {
     const handler = createTenantConfigHandler({ store: roleStore });
     const { body } = await call(handler, await pageCookieRequest({ sub: 'auth-owner', tenantId: NORTH.id, role: 'owner' }));
