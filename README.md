@@ -153,21 +153,28 @@ The endpoint reads with the server-only service-role client. Ticket 05's RLS
 matrix is authored but not applied, so this is the only path that works for a
 shared-password session today; the token path verifies the account with Supabase
 Auth and reads that account's membership before touching the tenant. Set
-`SUPABASE_SERVICE_ROLE_KEY` on the server. The signed-out sign-in card requests
-the deployment's public branding without a slug; `VITE_TENANT_SLUG` is only an
-optional override for that slug.
+`SUPABASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and
+`SUPABASE_SERVICE_ROLE_KEY` for the deployment. There is no fallback Supabase
+project: a build without `VITE_SUPABASE_URL` fails in `build:pages`, and the
+server client refuses to start without `SUPABASE_URL`. The signed-out sign-in
+card requests the deployment's public branding without a slug;
+`VITE_TENANT_SLUG` is only an optional override for that slug.
 
 ## Run it locally
 
 ```bash
 npm install
-cp .env.example .env.local   # set DASHBOARD_PASSWORD and SUPABASE_SERVICE_ROLE_KEY
+cp .env.example .env.local   # set DASHBOARD_PASSWORD, SUPABASE_URL,
+                             # VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
+                             # and SUPABASE_SERVICE_ROLE_KEY
 npm run dev                  # builds the 58 pages, then http://localhost:5173
 ```
 
 `npm run dev` and `npm run build` both run `build:pages` first, which builds the
-vendored Gentelella pages into `public/pages/` and applies the Keystone overlay
-(sign-in guard, sidebar links, self-hosted fonts, live-data scripts).
+vendored Gentelella pages into `public/pages/` and applies the overlay (sign-in
+guard, sidebar links, self-hosted fonts, live-data scripts). The overlay's
+Supabase URL and publishable key are injected from the environment at that step;
+they are never literals in `scripts/pages-overlay/`.
 
 Other commands:
 
@@ -181,9 +188,12 @@ npm run preview  # serve the built app, including the sign-in API
 
 1. In Vercel, choose **Add New → Project** and import this repository.
 2. Leave the detected settings as they are (framework Vite, output `dist`).
-3. Under **Environment Variables**, add `DASHBOARD_PASSWORD` with the password,
-   `SUPABASE_SERVICE_ROLE_KEY` (server only), `TENANT_SLUG` for the deployment
-   tenant and `VITE_TENANT_SLUG` with the same slug for the sign-in card.
+3. Under **Environment Variables**, add `DASHBOARD_PASSWORD` with the password;
+   `SUPABASE_URL` and `VITE_SUPABASE_URL` with the project URL;
+   `VITE_SUPABASE_PUBLISHABLE_KEY` with the browser-safe key; and
+   `SUPABASE_SERVICE_ROLE_KEY` (server only) for the config and invite routes.
+   Add `TENANT_SLUG` for the deployment tenant and optionally
+   `VITE_TENANT_SLUG` to override the sign-in card's slug.
 4. Deploy.
 
 `vercel.json` already routes every page to the app and leaves `/api/*` to the

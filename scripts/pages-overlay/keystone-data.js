@@ -1,7 +1,7 @@
 // Live data for the Gentelella pages. Reads the same Supabase tables as the
 // React app (read-only) and renders Gentelella-markup into .page-wrapper.
 (function () {
-  var SUPABASE_URL = 'https://myuvhvmdftaxvdhrwwmu.supabase.co';
+  var SUPABASE_URL = '__SUPABASE_URL__';
   var SUPABASE_KEY = '__SUPABASE_KEY__';
 
   var STATUS = {

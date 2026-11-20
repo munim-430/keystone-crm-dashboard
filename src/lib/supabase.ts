@@ -3,9 +3,17 @@ import { normalizeCenter } from './data';
 import { SUPABASE_AUTH } from './authMode';
 import type { Snapshot } from './types';
 
-// Publishable (browser-safe) key: Supabase issues it to be shipped in client code.
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://myuvhvmdftaxvdhrwwmu.supabase.co';
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_JxGaanhRLZCmGhUskHs4LQ_SI1y7aNy';
+// Deployment config, not a default project. Both values are required: a build
+// that omits them fails in scripts/build-pages.mjs, and this guard keeps a
+// misconfigured runtime from silently reading another tenant's rows.
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
+const SUPABASE_KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim();
+
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  throw new Error(
+    'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY for this deployment.',
+  );
+}
 
 // Exported so the account layer signs in on the same client the queries use;
 // once a session exists every request carries the user's JWT.

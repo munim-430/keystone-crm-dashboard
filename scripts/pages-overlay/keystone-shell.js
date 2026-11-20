@@ -218,7 +218,7 @@
     }
   }
 
-  var SUPABASE_URL = 'https://myuvhvmdftaxvdhrwwmu.supabase.co';
+  var SUPABASE_URL = '__SUPABASE_URL__';
   var SUPABASE_KEY = '__SUPABASE_KEY__';
   var alertsPromise = null;
   var threadsPromise = null;

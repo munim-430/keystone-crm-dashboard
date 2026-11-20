@@ -7,11 +7,41 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadEnv } from 'vite';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vendor = path.join(root, 'vendor/gentelella');
 const built = path.join(vendor, 'dist');
 const out = path.join(root, 'public/pages');
+
+// The 58-page overlay talks to Supabase directly, so the project is injected at
+// build time. There is deliberately no fallback project: a deployment that
+// omits the URL must fail here rather than read another tenant's rows.
+function supabaseConfig() {
+  const env = { ...loadEnv('production', root, ''), ...process.env };
+  const url = (env.VITE_SUPABASE_URL || '').trim();
+  const key = (env.VITE_SUPABASE_PUBLISHABLE_KEY || '').trim();
+
+  if (!url) {
+    throw new Error(
+      '[pages] VITE_SUPABASE_URL is required. Set it in .env.local or the deployment environment; the 58-page overlay has no fallback project.',
+    );
+  }
+  if (!key) {
+    throw new Error(
+      '[pages] VITE_SUPABASE_PUBLISHABLE_KEY is required. Set it in .env.local or the deployment environment.',
+    );
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('unsupported protocol');
+  } catch {
+    throw new Error(`[pages] VITE_SUPABASE_URL is not a valid http(s) URL: ${url}`);
+  }
+  return { url, key };
+}
+
+const supabase = supabaseConfig();
 
 // Pages whose content is template data rather than live Keystone data. Each one
 // shows the "Placeholder data" badge until it is wired to the database.
@@ -204,13 +234,17 @@ cpSync(built, out, { recursive: true });
 rmSync(path.join(out, 'stats.html'), { force: true });
 await writeDirectoryPage();
 
-// Keystone overlay files and self-hosted fonts (Gentelella's pages otherwise
-// fetch Inter from Google Fonts).
+// Overlay files and self-hosted fonts (Gentelella's pages otherwise fetch Inter
+// from Google Fonts). The Supabase project is deployment configuration, so both
+// placeholders are filled from the environment, never from a literal in source.
 const overlay = path.join(root, 'scripts/pages-overlay');
-const supabaseKey = /sb_publishable_[A-Za-z0-9_-]+/.exec(readFileSync(path.join(root, 'src/lib/supabase.ts'), 'utf8'))[0];
 for (const file of readdirSync(overlay)) {
   let source = readFileSync(path.join(overlay, file), 'utf8');
-  if (file.endsWith('.js')) source = source.replace('__SUPABASE_KEY__', supabaseKey);
+  if (file.endsWith('.js')) {
+    source = source
+      .replaceAll('__SUPABASE_URL__', supabase.url)
+      .replaceAll('__SUPABASE_KEY__', supabase.key);
+  }
   writeFileSync(path.join(out, file), source);
 }
 const fonts = path.join(out, 'fonts');

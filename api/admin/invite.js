@@ -31,7 +31,7 @@ export default async function handler(req, res) {
     return send(res, 200, { ok: true, dryRun: true, value: check.value });
   }
   if (!isAdminConfigured()) {
-    return send(res, 500, { ok: false, error: 'SUPABASE_SERVICE_ROLE_KEY is not configured on the server.' });
+    return send(res, 500, { ok: false, error: 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured on the server.' });
   }
 
   const admin = adminClient();
