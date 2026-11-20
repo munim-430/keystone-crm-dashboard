@@ -125,13 +125,52 @@ afterEach(() => {
 });
 
 describe('GET /api/tenant/config without an identity', () => {
-  it('rejects an anonymous request that names no tenant', async () => {
+  it('returns deployment branding when exactly one tenant is active', async () => {
+    const handler = createTenantConfigHandler({ store: fakeStore({ tenants: [NORTH] }) });
+    const { res, body } = await call(handler, request());
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(body.mode).toBe('public');
+    expect(body.tenant).toEqual({ slug: 'northwind', name: 'Northwind Group' });
+    expect(body.branding).toMatchObject({ brandName: 'Northwind Academy', logo: '/brand/northwind.png' });
+    // Branding only: no corridors, fees or contact details.
+    expect(body).not.toHaveProperty('corridors');
+    expect(body).not.toHaveProperty('fees');
+    expect(body).not.toHaveProperty('contact');
+    expect(JSON.stringify(body)).not.toContain('Germany');
+    expect(JSON.stringify(body)).not.toContain('hello@northwind.example');
+  });
+
+  it('answers 404 when several tenants are active and no slug is given', async () => {
     const handler = createTenantConfigHandler({ store: fakeStore() });
     const { res, body } = await call(handler, request());
 
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(404);
     expect(body).toMatchObject({ ok: false });
     expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('lets TENANT_SLUG pick the public tenant when several are active', async () => {
+    process.env.TENANT_SLUG = 'southwind';
+    const handler = createTenantConfigHandler({ store: fakeStore() });
+    const { res, body } = await call(handler, request());
+
+    expect(res.statusCode).toBe(200);
+    expect(body.mode).toBe('public');
+    expect(body.tenant.slug).toBe('southwind');
+    expect(body.branding.brandName).toBe('Southwind');
+    expect(body).not.toHaveProperty('corridors');
+    expect(body).not.toHaveProperty('fees');
+    expect(body).not.toHaveProperty('contact');
+    expect(JSON.stringify(body)).not.toContain('Northwind');
+  });
+
+  it('does not advertise a suspended tenant pinned by TENANT_SLUG', async () => {
+    process.env.TENANT_SLUG = 'dormant';
+    const handler = createTenantConfigHandler({ store: fakeStore({ tenants: [NORTH, SUSPENDED] }) });
+    const { res } = await call(handler, request());
+    expect(res.statusCode).toBe(404);
   });
 
   it('returns branding only for a named active tenant', async () => {
@@ -280,15 +319,18 @@ describe('GET /api/tenant/config with the legacy session', () => {
     expect(body).toMatchObject({ ok: false });
   });
 
-  it('ignores an expired or absent cookie', async () => {
-    const handler = createTenantConfigHandler({ store: fakeStore() });
-    const bare = await call(handler, request());
-    expect(bare.res.statusCode).toBe(401);
-
+  it('ignores an expired or tampered legacy cookie', async () => {
+    const handler = createTenantConfigHandler({ store: fakeStore({ tenants: [NORTH] }) });
     const req = request();
     req.headers.cookie = 'ks_session=1.invalid';
     const tampered = await call(handler, req);
-    expect(tampered.res.statusCode).toBe(401);
+
+    // The bad cookie buys nothing: the response is the public branding shape,
+    // not the signed-in legacy configuration.
+    expect(tampered.res.statusCode).toBe(200);
+    expect(tampered.body.mode).toBe('public');
+    expect(tampered.body).not.toHaveProperty('corridors');
+    expect(tampered.body).not.toHaveProperty('contact');
   });
 });
 

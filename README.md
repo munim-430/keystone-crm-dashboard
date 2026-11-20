@@ -143,7 +143,7 @@ or logo path is hardcoded in the endpoint or the surfaces.
 | `Authorization: Bearer <access token>` | The tenant on the caller's membership. `?slug` is ignored, so a member of tenant B cannot ask for tenant A. Invalid token: 401. No usable membership: 403. |
 | Legacy `ks_session` cookie | The deployment tenant: `TENANT_SLUG` if set, otherwise the single `status = 'active'` tenant. Several active tenants and no slug: 503 rather than a guess. |
 | Signed out with `?slug=` | Branding only: name, brandName, legalName, logo, mark, colours and the document title. Corridors, fees and contact details are never returned. Unknown or suspended slug: 404. |
-| Anything else | 401. |
+| Signed out without a slug | Branding only for the deployment tenant, resolved like the legacy branch: `TENANT_SLUG` if set, otherwise the single active tenant. Several active tenants: 404 rather than a guess. |
 
 Branding, corridors, fees and contact details come from `tenants.settings`, so a
 change appears on reload without a rebuild. Missing settings render a neutral
@@ -153,9 +153,9 @@ The endpoint reads with the server-only service-role client. Ticket 05's RLS
 matrix is authored but not applied, so this is the only path that works for a
 shared-password session today; the token path verifies the account with Supabase
 Auth and reads that account's membership before touching the tenant. Set
-`SUPABASE_SERVICE_ROLE_KEY` on the server. `VITE_TENANT_SLUG` tells the signed-out
-sign-in card which tenant's public branding to request; without it the card
-keeps the neutral fallback.
+`SUPABASE_SERVICE_ROLE_KEY` on the server. The signed-out sign-in card requests
+the deployment's public branding without a slug; `VITE_TENANT_SLUG` is only an
+optional override for that slug.
 
 ## Run it locally
 

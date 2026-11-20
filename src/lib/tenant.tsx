@@ -158,9 +158,9 @@ export async function fetchTenantConfig({ token, slug }: TenantFetchOptions = {}
   return normalizeTenantConfig(body);
 }
 
-// The deployment slug is an address, not branding: it tells the signed-out
-// sign-in card which tenant to ask about. When it is unset the card omits it
-// and keeps the neutral fallback.
+// The deployment slug is an address, not branding. It can override which
+// tenant the signed-out sign-in card asks about; when it is unset the card
+// omits it and the endpoint resolves the deployment tenant itself.
 export function publicTenantSlug(): string {
   return (import.meta.env.VITE_TENANT_SLUG ?? '').trim();
 }

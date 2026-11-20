@@ -130,12 +130,13 @@ export function slugFromRequest(req) {
   }
 }
 
-// Legacy shared-password session: the deployment serves one tenant. TENANT_SLUG
-// pins it; otherwise a single active tenant is unambiguous and several are an
-// error rather than a guess.
-export async function deploymentTenant(store) {
+// The deployment serves one tenant. TENANT_SLUG pins it; otherwise a single
+// active tenant is unambiguous and several are an error rather than a guess.
+// `activeOnly` is false for the legacy session (the operator pinned that tenant)
+// and true for public branding (a suspended tenant must not advertise itself).
+export async function deploymentTenant(store, { activeOnly = false } = {}) {
   const configured = text(process.env.TENANT_SLUG);
-  if (configured) return store.tenantBySlug(configured, { activeOnly: false });
+  if (configured) return store.tenantBySlug(configured, { activeOnly });
   const active = await store.activeTenants();
   return active.length === 1 ? active[0] : null;
 }
@@ -183,19 +184,23 @@ export function createTenantConfigHandler({ store, session = hasValidSession } =
         return send(res, 200, memberTenantConfig(tenant, null, 'legacy'));
       }
 
-      // 3. Signed out, but asking for a named tenant: branding only. The store
-      // reads with the service-role client because RLS is not applied yet; this
-      // is the only anonymous branch, and publicTenantConfig whitelists what
-      // leaves the server.
+      // 3. Signed out: branding only, for the tenant the request names or the
+      // deployment's public tenant. The store reads with the service-role client
+      // because RLS is not applied yet; this is the only anonymous branch, and
+      // publicTenantConfig whitelists what leaves the server.
       const slug = slugFromRequest(req);
-      if (slug) {
-        const tenant = await store.tenantBySlug(slug, { activeOnly: true });
-        if (!tenant) return send(res, 404, { ok: false, error: 'No such tenant.' });
-        return send(res, 200, publicTenantConfig(tenant));
+      const tenant = slug
+        ? await store.tenantBySlug(slug, { activeOnly: true })
+        : await deploymentTenant(store, { activeOnly: true });
+      if (!tenant) {
+        return send(res, 404, {
+          ok: false,
+          error: slug
+            ? 'No such tenant.'
+            : 'No public tenant is configured. Set TENANT_SLUG, keep exactly one active tenant, or pass ?slug=.',
+        });
       }
-
-      // 4. No identity, no tenant.
-      return send(res, 401, { ok: false, error: 'Sign in to load tenant configuration.' });
+      return send(res, 200, publicTenantConfig(tenant));
     } catch (error) {
       console.error('[tenant/config]', error instanceof Error ? error.message : error);
       return send(res, 500, { ok: false, error: 'Tenant configuration is unavailable.' });
