@@ -3,18 +3,33 @@
 //
 // Required environment:
 //   SUPABASE_ACCESS_TOKEN  personal access token (never commit it)
-//   SUPABASE_PROJECT_REF   project ref; defaults to this project
+//   SUPABASE_PROJECT_REF   project ref; there is no default
 //
-// Usage: npm run db:migrate
+// Usage:
+//   SUPABASE_PROJECT_REF=<staging-ref> npm run db:migrate
+//   SUPABASE_PROJECT_REF=<production-ref> npm run db:migrate -- --allow-production
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PRODUCTION_REF } from './lib/harness.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const token = process.env.SUPABASE_ACCESS_TOKEN;
-const ref = process.env.SUPABASE_PROJECT_REF || 'myuvhvmdftaxvdhrwwmu';
+const ref = (process.env.SUPABASE_PROJECT_REF || '').trim();
+const allowProduction = process.argv.includes('--allow-production');
+
 if (!token) {
   console.error('SUPABASE_ACCESS_TOKEN is required.');
+  process.exit(1);
+}
+if (!ref) {
+  console.error('SUPABASE_PROJECT_REF is required; this runner will not guess a project.');
+  console.error('Use a staging project ref, or pass the production ref with --allow-production.');
+  process.exit(1);
+}
+if (ref === PRODUCTION_REF && !allowProduction) {
+  console.error('Refusing to apply migrations to production without --allow-production.');
+  console.error(`Re-run with: SUPABASE_PROJECT_REF=${PRODUCTION_REF} npm run db:migrate -- --allow-production`);
   process.exit(1);
 }
 

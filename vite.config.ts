@@ -9,7 +9,7 @@ type Handler = (req: IncomingMessage, res: ServerResponse) => unknown;
 // Runs the Vercel functions in ./api during `vite dev` and `vite preview`,
 // so the login works locally exactly as it does once deployed.
 function localApi(mode: string): Plugin {
-  const routes = ['login', 'session', 'session/page', 'logout', 'admin/invite', 'tenant/config'];
+  const routes = ['login', 'session', 'session/page', 'logout', 'admin/invite', 'tenant/config', 'health'];
   const middleware: Connect.NextHandleFunction = async (req, res, next) => {
     const name = (req.url || '').split('?')[0].replace(/^\/api\//, '');
     if (!(req.url || '').startsWith('/api/') || !routes.includes(name)) return next();
@@ -44,5 +44,10 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  test: { environment: 'node' },
+  test: {
+    environment: 'node',
+    // The browser suite belongs to Playwright, not Vitest. Without this,
+    // `npm test` would try to run e2e/smoke.spec.ts as a unit test.
+    exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**'],
+  },
 }));

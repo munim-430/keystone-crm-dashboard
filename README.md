@@ -78,7 +78,15 @@ Management API:
 
 ```bash
 export SUPABASE_ACCESS_TOKEN=...   # personal access token, never commit it
+export SUPABASE_PROJECT_REF=<staging-ref>
 npm run db:migrate
+```
+
+There is no default project. The runner refuses the production ref unless
+`--allow-production` is passed explicitly:
+
+```bash
+SUPABASE_PROJECT_REF=<production-ref> npm run db:migrate -- --allow-production
 ```
 
 The runner records each file in `public.schema_migrations` and skips what is
@@ -260,13 +268,25 @@ guard, sidebar links, self-hosted fonts, live-data scripts). The overlay's
 Supabase URL and publishable key are injected from the environment at that step;
 they are never literals in `scripts/pages-overlay/`.
 
+`npm test` loads the committed `.env.test` sentinel values, so the unit suite
+never needs a real Supabase project or a `.env.local`.
+
 Other commands:
 
 ```bash
-npm test         # unit tests for the data calculations
+npm test         # unit and contract tests
 npm run build    # type-check and build into dist/
 npm run preview  # serve the built app, including the sign-in API
+npm run test:e2e # Playwright smoke; skips cleanly without E2E_BASE_URL
+npm run test:policy # rollback harnesses; needs SUPABASE_PROJECT_REF (staging)
 ```
+
+The browser suite needs a deployed target, an owner password and, in account
+mode, an email: `E2E_BASE_URL`, `E2E_PASSWORD`, `E2E_EMAIL` and
+`E2E_AUTH_MODE`. It never carries a hardcoded password. The staging setup,
+required CI secrets and branch-protection expectations are in
+`docs/runbooks/staging.md`; tenant onboarding is in
+`docs/runbooks/tenant-onboarding.md`.
 
 ## Deploy to Vercel
 
@@ -285,6 +305,24 @@ npm run preview  # serve the built app, including the sign-in API
 `vercel.json` already routes every page to the app and leaves `/api/*` to the
 sign-in functions. Changing `DASHBOARD_PASSWORD` later signs everyone out; redeploy
 after changing it.
+
+### Security headers, rate limits and health
+
+`vercel.json` sets `X-Frame-Options: DENY`, HSTS, COOP/CORP, a restrictive
+`Permissions-Policy` and a CSP. The CSP allows `'unsafe-inline'` for script and
+style because the vendored Gentelella pages carry inline theme and guard code;
+that is a documented transitional allowance, not a permanent choice. It allows
+the Supabase connection and the map's Leaflet stylesheet.
+
+`api/_rateLimit.js` is a fixed-window limiter keyed by client IP and route. It
+guards the legacy password sign-in (10 attempts per 15 minutes) and the page
+session mint (30 per 15 minutes), and answers `429` with `Retry-After`. The
+counters live in one serverless instance's memory; durable limiting needs
+Upstash or the Vercel WAF and is an operator follow-up.
+
+`GET /api/health` returns exactly `{ ok, version }` with `Cache-Control:
+no-store`: no tenant, no database read. Use it for an uptime check, alongside
+the public tenant configuration.
 
 ## How sign-in works
 
@@ -326,8 +364,11 @@ set, a page cookie minted for another tenant is denied.
   public read and only authenticated writes, but that still means the data is
   readable by anyone with the key. Until row-level security is tightened,
   neither the React app nor the 58 pages protect the rows themselves.
-- **A short numeric password can be guessed.** Failed attempts are slowed down,
-  but there is no lockout. Use a longer password if the address becomes known.
+- **The shared password has no durable lockout.** Failed sign-ins are slowed
+  down and capped at 10 per 15 minutes per address in one instance. The counter
+  is in memory, so several instances or a cold start share less than one
+  durable quota; use a longer password and add Upstash/WAF limiting for a
+  public deployment.
 
 ## How it is built
 
