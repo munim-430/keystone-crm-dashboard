@@ -260,3 +260,23 @@ select.form-control.dt-district { width: 190px; height: 32px; font-size: 13px; }
 @media (max-width: 768px) {
   .topbar .tb-notifications { display: inline-flex !important; }
 }
+
+// Brand: the plane mark in the sidebar; the full lockup on the sign-in card.
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 7px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.auth-brand { gap: 8px; }
+.auth-logo { width: 196px; height: auto; background: #fff; border-radius: 10px; padding: 6px 10px; }
+.auth-suffix {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: rgba(230, 235, 242, 0.72);
+}

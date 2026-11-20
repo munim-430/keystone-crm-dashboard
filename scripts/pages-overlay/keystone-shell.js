@@ -18,7 +18,7 @@
 
   function brand() {
     var icon = document.querySelector('.sidebar-brand .brand-icon');
-    if (icon) icon.textContent = 'K';
+    if (icon) icon.outerHTML = '<img class="ks-brand-mark" src="/brand/keystone-mark.png" alt="">';
     var name = document.querySelector('.sidebar-brand .brand-name');
     if (name) name.innerHTML = 'Keystone <small>CRM</small>';
   }

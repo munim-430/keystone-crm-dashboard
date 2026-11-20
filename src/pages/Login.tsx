@@ -36,8 +36,8 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
       <Glass radius={22} padding="32px" elasticity={0.18} displacement={90} blur={0.08} tone="clear" mouseContainer={pageRef} measureKey={error}>
         <div className="auth-card in-glass">
           <div className="auth-brand">
-            <div className="brand-icon">K</div>
-            <div className="brand-name">Keystone <small>CRM</small></div>
+            <img className="auth-logo" src="/brand/keystone-academy.png" alt="Keystone Academy" />
+            <span className="auth-suffix">CRM</span>
           </div>
 
           <div className="auth-title">Welcome back</div>

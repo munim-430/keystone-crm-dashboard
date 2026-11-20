@@ -118,7 +118,7 @@ function Sidebar({ open, rail, onSignOut }: { open: boolean; rail: boolean; onSi
   return (
     <aside className={`sidebar${open ? ' open' : ''}`} id="sidebar" aria-label="Primary navigation">
       <div className="sidebar-brand">
-        <div className="brand-icon">K</div>
+        <img className="brand-mark" src="/brand/keystone-mark.png" alt="" aria-hidden="true" />
         <div className="brand-name">Keystone <small>CRM</small></div>
       </div>
       <nav className="sidebar-nav">

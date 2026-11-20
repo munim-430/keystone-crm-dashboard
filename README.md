@@ -126,6 +126,15 @@ never in the repository or in the browser code.
   Chrome and Edge; Safari and Firefox show frosted blur.
 - Inter and Noto Sans Bengali are bundled, so nothing loads from a font CDN.
 
+## Branding
+
+The Keystone Academy lockup lives in `public/brand/`: the full logo
+(`keystone-academy.png`), the plane mark used in the sidebar
+(`keystone-mark.png`) and the favicon. The supplied artwork is a raster image;
+an SVG would be sharper at every size. It reads "Keystone Academy" while the
+CRM's operating entity is Keystone Overseas — confirm which name should appear
+before this goes to clients.
+
 ## Credits
 
 - Gentelella v4 © Aigars Silkalns & Colorlib, MIT. Licence text:

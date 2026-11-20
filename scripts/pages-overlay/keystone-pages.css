@@ -123,3 +123,14 @@ html[data-ks-loading='1'] .page-wrapper { visibility: hidden; }
   .topbar .tb-notifications,
   .topbar .tb-messages { display: inline-flex !important; }
 }
+
+/* Brand lockup in the template sidebar. */
+.sidebar-brand .ks-brand-mark {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 6px;
+  padding: 2px;
+  flex-shrink: 0;
+}
