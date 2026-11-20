@@ -64,7 +64,10 @@ describe('signPageSession / verifyPageSession', () => {
   it('rejects a tampered signature', async () => {
     const value = await mint();
     const [payload, signature] = value.split('.');
-    const flipped = `${signature.slice(0, -1)}${signature.endsWith('A') ? 'B' : 'A'}`;
+    // Flip the first character, not the last: the final base64url character
+    // carries padding bits, so two different letters can decode to the same
+    // 32-byte signature and make this assertion flaky.
+    const flipped = `${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
     expect(await verifyPageSession(`${payload}.${flipped}`)).toBeNull();
   });
 
