@@ -1,0 +1,255 @@
+// Gentelella v4 design system (MIT, © Aigars Silkalns & Colorlib), used unmodified.
+@use './gentelella/main';
+
+// ────────────────────────
+//  Fonts — bundled locally (no CDN); Bengali fallback for caller notes
+// ────────────────────────
+:root {
+  --font: 'Inter Variable', 'Inter', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+button, input, select, textarea { font-family: inherit; }
+
+.boot { min-height: 100vh; background: var(--body-bg); }
+
+// The page colour is painted by #root as well as <body>: a backdrop-filter does not
+// sample the canvas background, and glass needs an opaque page behind it to refract.
+#root { min-height: 100vh; background: var(--body-bg); }
+
+// ────────────────────────
+//  Small additions on top of Gentelella
+// ────────────────────────
+.card-link {
+  cursor: pointer;
+  transition: box-shadow 150ms, transform 150ms;
+}
+.card-link:hover { box-shadow: 0 0 0 1px var(--border-translucent), rgba(30, 38, 51, 0.1) 0 6px 16px 0; transform: translateY(-1px); }
+.card-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.row-link { cursor: pointer; }
+tr.row-link:hover td { background: var(--bg-surface-secondary); }
+.visitor-row.row-link:hover .visitor-name,
+.todo-row.row-link:hover .todo-text { color: var(--primary); }
+
+.page-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.live-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-lt);
+}
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+a.btn:hover { text-decoration: none; }
+
+.alert-inline {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-color);
+  border-inline-start: 3px solid var(--yellow);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.empty-inline {
+  padding: 20px 4px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.visitor-rank {
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  background: var(--primary-lt);
+  color: var(--primary);
+  font-size: 10.5px;
+  font-weight: var(--font-weight-bold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.todo-row .todo-cb { cursor: inherit; }
+.todo-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toggle-row .status { flex-shrink: 0; }
+
+.cell-clip {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-customer .cell-clip { max-width: 210px; }
+select.form-control.dt-district { width: 190px; height: 32px; font-size: 13px; }
+.card-header .chart-tabs { flex-wrap: wrap; }
+.table th, .status { white-space: nowrap; }
+.activity-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.spin { animation: ks-spin 900ms linear infinite; }
+@keyframes ks-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+.fact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin-bottom: 18px;
+}
+.fact-grid dt {
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+}
+.fact-grid dd { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.fact-heading {
+  font-size: 12px;
+  font-weight: var(--font-weight-bold);
+  color: var(--text);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-color-light);
+}
+.note-list { list-style: none; }
+.note-list li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-color-light);
+  font-size: 12.5px;
+}
+.note-list li:last-child { border-bottom: none; }
+.note-date { color: var(--text-muted); font-size: 11.5px; }
+.note-text { color: var(--text); line-height: 1.5; }
+.note-author { grid-column: 2; color: var(--text-muted); font-size: 11px; }
+
+.auth-error {
+  margin-top: 12px;
+  font-size: 12.5px;
+  font-weight: var(--font-weight-medium);
+  color: var(--red);
+}
+
+// ────────────────────────
+//  Liquid glass (liquid-glass-react)
+// ────────────────────────
+// The library ships Tailwind class names; these are the few it relies on.
+.bg-black.pointer-events-none { background: #000; pointer-events: none; }
+.bg-black.opacity-0 { opacity: 0; }
+.bg-black.opacity-20 { opacity: 0.2; }
+.bg-black.opacity-100 { opacity: 1; }
+
+// Glass carrying Gentelella content takes the theme's surface colour as a tint.
+:root { --glass-tint: rgba(255, 255, 255, 0.66); --glass-tint-strong: rgba(255, 255, 255, 0.8); --glass-edge: rgba(4, 32, 69, 0.1); }
+[data-theme="dark"] { --glass-tint: rgba(20, 29, 43, 0.62); --glass-tint-strong: rgba(20, 29, 43, 0.78); --glass-edge: rgba(255, 255, 255, 0.1); }
+// The tint sits in the content layer, above the refracting layer: a translucent colour
+// underneath it is sampled as part of the backdrop and comes out grey.
+.lg-surface .lg-content { background: var(--glass-tint); }
+
+// Its content wrapper forces a 20px system font and a text shadow; hand type back to Gentelella.
+.lg-content {
+  font: var(--font-weight-normal) var(--font-size) / var(--line-height) var(--font);
+  color: var(--text);
+  text-shadow: none;
+}
+
+// Gentelella surfaces that sit on glass drop their own opaque background.
+.in-glass {
+  position: static;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+  transform: none;
+  opacity: 1;
+}
+
+// The library's rim highlights use mix-blend-mode. Inside a stacking context (the fixed
+// top bar, the pop-up layer, the modal backdrop) that isolates the group and the glass
+// can no longer see the page behind it, so there the rims are drawn unblended.
+.topbar-glass > span,
+.lg-layer > span,
+.modal-glass > span { mix-blend-mode: normal !important; }
+.lg-layer > span,
+.modal-glass > span { opacity: 0.28 !important; }
+
+// Top bar: same box as Gentelella's .topbar, with the glass as its surface.
+.topbar.topbar-glass {
+  display: block;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 0;
+}
+.topbar-inner {
+  height: 56px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+@media (max-width: 768px) { .topbar-inner { padding: 0 12px; } }
+.topbar-glass .lg > .glass { box-shadow: 0 1px 0 var(--border-color) !important; }
+// A flush, full-width bar has no rim to catch light; only its bottom edge is drawn.
+.topbar-glass > span { display: none !important; }
+
+// Pop-ups: a viewport-sized layer so glass coordinates are viewport coordinates.
+.lg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  pointer-events: none;
+}
+.lg-layer .lg { pointer-events: auto; }
+.lg-layer .lg > .glass { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--glass-edge) !important; }
+.modal-glass .lg > .glass { box-shadow: 0 24px 48px rgba(15, 23, 42, 0.22), 0 0 0 1px var(--glass-edge) !important; }
+
+// The dialog is the glass, so the backdrop only dims: a blurred backdrop would be all the
+// glass could see, leaving nothing behind it to refract.
+.modal-backdrop.modal-glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.modal-glass .lg-content { background: var(--glass-tint-strong); }
+.modal-glass .modal-dialog.in-glass {
+  width: min(540px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 96px);
+}
+
+// Sign-in: Gentelella's auth card on glass, over a colour field the glass can refract.
+.auth-page.auth-glass {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 60% at 15% 20%, rgba(26, 187, 156, 0.55), transparent 60%),
+    radial-gradient(ellipse 60% 70% at 85% 25%, rgba(66, 153, 225, 0.55), transparent 60%),
+    radial-gradient(ellipse 70% 60% at 60% 95%, rgba(174, 62, 201, 0.45), transparent 60%),
+    linear-gradient(135deg, #0f1623 0%, #1a2332 100%);
+}
+.auth-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(2px);
+  opacity: 0.9;
+}
+.auth-orb-a { width: 340px; height: 340px; top: 12%; left: 24%; background: radial-gradient(circle at 30% 30%, #5eead4, #1abb9c 55%, #0f766e); }
+.auth-orb-b { width: 260px; height: 260px; top: 46%; left: 58%; background: radial-gradient(circle at 30% 30%, #93c5fd, #4299e1 55%, #1e40af); }
+.auth-orb-c { width: 180px; height: 180px; top: 62%; left: 30%; background: radial-gradient(circle at 30% 30%, #f0abfc, #ae3ec9 55%, #701a75); }
+.auth-glass .auth-card.in-glass { width: 336px; max-width: calc(100vw - 112px); padding: 0; }
+.auth-glass .lg-content { margin: -32px; padding: 32px; background: rgba(15, 22, 35, 0.2); }
+.auth-glass .form-control { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); }
+.auth-glass .form-control::placeholder { color: rgba(255, 255, 255, 0.4); }
+.auth-glass .auth-subtitle, .auth-glass .auth-footer { color: rgba(230, 235, 242, 0.72); }

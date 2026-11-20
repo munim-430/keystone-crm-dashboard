@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.vercel
+*.log
+
+# Screenshots that show center phone numbers stay local.
+docs/screenshots/centers.png
+docs/screenshots/center-popup.png
+docs/screenshots/compare-table.png
