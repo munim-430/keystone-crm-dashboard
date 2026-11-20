@@ -149,3 +149,25 @@ html[data-ks-loading='1'] .page-wrapper { visibility: hidden; }
   height: 100%;
   object-fit: contain;
 }
+
+/* Ticket 13: the file-manager and media-gallery templates link to /documents. */
+.ks-template-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 16px 16px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color, #e6e7eb);
+  border-left: 3px solid var(--primary, #1abb9c);
+  border-radius: 8px;
+  background: #fff;
+  color: #3f4a59;
+  font-size: 12.5px;
+}
+.ks-template-link a { font-weight: 600; color: var(--primary, #1abb9c); }
+[data-theme='dark'] .ks-template-link {
+  background: #1a2332;
+  color: #c3ccd8;
+  border-color: rgba(255, 255, 255, 0.1);
+}

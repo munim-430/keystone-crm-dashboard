@@ -8,7 +8,7 @@ import type { Status } from '../lib/types';
 import { effectiveRole, type Role } from '../../shared/roles.js';
 import { displayName, initialOf, navigationForRole, roleSummary } from '../lib/navigation';
 import { Glass } from './Glass';
-import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavCandidates, NavDashboard, NavMessages, NavPages, NavPipelines, NavServices, NavTables, Search, Sun, Users } from './icons';
+import { Alert, Bell, Check, Chevron, Dots, Info, Lock, Menu, Moon, NavCandidates, NavDashboard, NavDocuments, NavMessages, NavPages, NavPipelines, NavServices, NavTables, Search, Sun, Users } from './icons';
 import { Popover } from './Popover';
 
 const RAIL_KEY = 'gentelella:sidebar-rail';
@@ -227,6 +227,15 @@ function Sidebar({ open, rail, onSignOut, user, role }: { open: boolean; rail: b
           >
             <NavCandidates className="icon" width={18} height={18} />
             <span className="nav-text">Candidates</span>
+          </Link>
+          <Link
+            className={`nav-link${location.pathname === '/documents' ? ' active' : ''}`}
+            to="/documents"
+            aria-current={location.pathname === '/documents' ? 'page' : undefined}
+            data-rail-label="Documents"
+          >
+            <NavDocuments className="icon" width={18} height={18} />
+            <span className="nav-text">Documents</span>
           </Link>
         </div>
         {adminItems.length ? (

@@ -108,6 +108,12 @@ export const rows = (identity, label, sql, expected) =>
 export const denied = (identity, label, sql) =>
   `  perform pg_temp.expect_denied(${lit(identity)}, ${lit(label)}, $sql$${sql}$sql$);`;
 
+// A statement that must fail with a specific SQLSTATE. `denied` is the common
+// 42501 case; this covers a CHECK constraint (23514) or another deliberate
+// rejection without treating every error as a pass.
+export const error = (identity, label, sql, sqlstate) =>
+  `  perform pg_temp.expect_error(${lit(identity)}, ${lit(label)}, $sql$${sql}$sql$, ${lit(sqlstate)});`;
+
 export const block = (identity, lines) => `do $$\nbegin\n${lines.join('\n')}\nend $$;`;
 
 export const claimsFor = (sub, tenant, role, hub) =>
@@ -180,8 +186,22 @@ exception
 end;
 $fn$;
 
+create or replace function pg_temp.expect_error(
+  p_identity text, p_assertion text, p_sql text, p_state text
+) returns void language plpgsql as $fn$
+begin
+  execute p_sql;
+  perform pg_temp.record(p_identity, p_assertion, false, 'statement was allowed');
+exception
+  when others then
+    perform pg_temp.record(p_identity, p_assertion, sqlstate = p_state,
+      'expected ' || p_state || ', got ' || sqlstate || ': ' || sqlerrm);
+end;
+$fn$;
+
 grant execute on function pg_temp.record(text, text, boolean, text) to public;
 grant execute on function pg_temp.expect_count(text, text, text, bigint) to public;
 grant execute on function pg_temp.expect_rows(text, text, text, bigint) to public;
 grant execute on function pg_temp.expect_denied(text, text, text) to public;
+grant execute on function pg_temp.expect_error(text, text, text, text) to public;
 `;

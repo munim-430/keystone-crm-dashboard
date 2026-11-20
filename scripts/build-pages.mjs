@@ -54,6 +54,20 @@ const PLACEHOLDER_PAGES = new Set([
   'chartjs', 'echarts', 'index', 'index2', 'index3', 'index4', 'profile', 'playground', 'pricing_tables',
 ]);
 
+// The two document templates stay templates: their tables hold sample rows.
+// Each gets a visible link to the live React workspace, which does the same job
+// against the tenant's private storage bucket. Do not rebuild them here.
+const DOCUMENT_TEMPLATES = {
+  file_manager: {
+    view: 'files',
+    text: 'Gentelella file-manager template — its table is sample data. Live documents, uploads and downloads are in the Documents workspace.',
+  },
+  media_gallery: {
+    view: 'media',
+    text: 'Gentelella media-gallery template — its tiles are sample data. The tenant’s own images are in the Documents workspace.',
+  },
+};
+
 function run() {
   console.log('[pages] building Gentelella v4…');
   const result = spawnSync(
@@ -236,6 +250,16 @@ function postProcess() {
       if (`${before}${after}`.includes('data-roles=')) return match;
       return `<a${before}href="${stem}.html"${after} data-roles="${rolesForPage(stem).join(' ')}">`;
     });
+    // Ticket 13: the file-manager and media-gallery templates stay as they are,
+    // with a visible way through to the live /documents workspace.
+    const template = DOCUMENT_TEMPLATES[stem];
+    if (template) {
+      const label = template.view === 'media' ? 'Media' : 'Files';
+      html = html.replace(
+        /<div class="page-wrapper">/i,
+        `<div class="page-wrapper">\n<div class="ks-template-link" role="note"><span>${template.text}</span><a href="/documents?view=${template.view}">Open Documents → ${label}</a></div>`,
+      );
+    }
     writeFileSync(full, html);
     count += 1;
   }

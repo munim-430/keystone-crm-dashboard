@@ -124,6 +124,34 @@ Claim names: `tenant_id`, `member_role`, `hub`. The top-level JWT `role` claim
 belongs to PostgREST (`authenticated`/`anon`); the membership role is
 `member_role` and every policy reads it through `public.current_member_role()`.
 
+### Documents storage (ticket 13)
+
+`supabase/migrations/20261120_05_documents_storage.sql` is authored but **not
+applied**, and no bucket exists. It creates one private bucket, `documents`,
+with a 10 MB limit and four content types (PDF, PNG, JPEG, WebP). Object keys are
+`tenant/<tenant_id>/<uuid>-<safe-name>`; the storage policies compare that prefix
+with `public.current_tenant_id()` and the role with
+`public.current_member_role()`, never with a request value. `ks_documents.url`
+stores the object path only — never a public or signed URL — and the browser
+downloads through the authenticated storage client.
+
+Ticket 13 makes a caller an uploader and deleter, so the migration adds the two
+caller write policies on `ks_documents` that the ticket 05 matrix did not have.
+A viewer keeps select only, and a caller cannot touch a `Sample` row.
+
+Prove the policy set without persisting it:
+
+```bash
+SUPABASE_PROJECT_REF=<staging-ref> npm run test:storage
+
+SUPABASE_PROJECT_REF=myuvhvmdftaxvdhrwwmu npm run test:storage -- --allow-production
+```
+
+The harness applies `03` and `05` inside `begin … rollback`, creates two
+disposable tenants and asserts owner/admin/caller writes, viewer reads, tenant B
+denial and anonymous denial. The bucket, its policies and its objects exist only
+inside the transaction; the post-run check proves nothing remains.
+
 ## Accounts and invitations
 
 `POST /api/admin/invite` (owner session) takes `{ email, name, role, hub, dryRun? }`,
