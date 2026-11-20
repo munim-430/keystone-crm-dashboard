@@ -84,6 +84,14 @@ The runner records each file in `public.schema_migrations` and skips what is
 already applied. The first migration adds `tenants`, `memberships` and a
 `tenant_id` on every domain table.
 
+## Accounts and invitations
+
+`POST /api/admin/invite` (owner session) takes `{ email, name, role, hub, dryRun? }`,
+creates the Supabase Auth user, the profile and the membership, and returns a
+one-time `actionLink` for the owner to forward. No email is sent, so it works
+before SMTP is configured. `dryRun: true` validates the payload without creating
+anything. The route is still gated by the shared password until ticket 04.
+
 ## Run it locally
 
 ```bash
